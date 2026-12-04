@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible collection, dashboard or delivery problem.
+body:
+  - type: markdown
+    attributes:
+      value: 'Do not include .env, provider keys, bot tokens, private watchlists or unredacted URLs.'
+  - type: input
+    id: version
+    attributes:
+      label: Version and deployment
+      placeholder: 'v0.1.0 / Docker Compose / OS'
+    validations: {required: true}
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and observed behavior
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted diagnostics
+      description: 'Remove credentials and private addresses before posting.'

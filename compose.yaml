@@ -1,0 +1,91 @@
+name: crypto-whale-monitor
+x-runtime: &runtime
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: crypto-whale-monitor-api:local
+  environment: &runtime-env
+    DATABASE_URL: postgresql+psycopg://monitor:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/monitor
+    REDIS_URL: redis://redis:6379/0
+    ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:?Set ADMIN_API_TOKEN in .env}
+    WHALE_ALERT_API_KEY: ${WHALE_ALERT_API_KEY:-}
+    WHALE_ALERT_HOURLY_LIMIT: ${WHALE_ALERT_HOURLY_LIMIT:-100}
+    WHALE_ALERT_MIN_USD: ${WHALE_ALERT_MIN_USD:-1000000}
+    WHALE_ALERT_SYMBOLS: ${WHALE_ALERT_SYMBOLS:-btc,eth,usdt,usdc,xrp,trx}
+    TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  init: true
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: '10m', max-file: '3'}
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: monitor
+      POSTGRES_USER: monitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U monitor -d monitor']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --save, '', --appendonly, 'no', --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+  migrate:
+    <<: *runtime
+    command: [python, -m, app.cli, init-db]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: 'no'
+  api:
+    <<: *runtime
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+  worker:
+    <<: *runtime
+    command: [python, -m, app.worker]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    restart: unless-stopped
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: crypto-whale-monitor-web:local
+    ports: ['${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080']
+    depends_on:
+      api: {condition: service_healthy}
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: '10m', max-file: '3'}
+volumes:
+  postgres_data:

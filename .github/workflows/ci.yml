@@ -1,0 +1,118 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    name: Backend / ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: monitor
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: monitor
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -U monitor -d monitor'
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - run: pip install -r backend/requirements.lock
+      - run: pip install --no-deps -e backend
+      - run: python -m ruff check backend scripts
+      - run: python -m ruff format --check backend scripts
+      - name: SQLite regressions
+        if: matrix.database == 'sqlite'
+        run: python -m pytest backend/tests -q
+      - name: PostgreSQL migrations and regressions
+        if: matrix.database == 'postgres'
+        env:
+          DATABASE_URL: postgresql+psycopg://monitor:ci-test-password@localhost:5432/monitor
+          TEST_DATABASE_URL: postgresql+psycopg://monitor:ci-test-password@localhost:5432/monitor
+        run: |
+          python -m app.cli init-db
+          cd backend
+          python -m alembic check
+          python -m pytest -q
+  frontend:
+    name: Frontend and browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - run: pip install -r backend/requirements.lock
+      - run: pip install --no-deps -e backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-traces
+          path: frontend/test-results
+          retention-days: 7
+  compose:
+    name: Docker Compose deployment
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-local-database-password
+      ADMIN_API_TOKEN: ci-local-admin-token-at-least-32-chars
+      WEB_PORT: '8080'
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose build
+      - run: docker compose up -d
+      - name: Verify gateway, protected API and empty deployment
+        run: |
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://localhost:8080/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail http://localhost:8080/health
+          curl --fail --silent http://localhost:8080/ | grep 'Crypto Whale Monitor'
+          code=$(curl --silent -o /dev/null -w '%{http_code}' http://localhost:8080/api/transactions)
+          test "$code" = '401'
+          curl --fail --silent -H "Authorization: Bearer $ADMIN_API_TOKEN" http://localhost:8080/api/system/status > /tmp/status.json
+          python -c "import json; d=json.load(open('/tmp/status.json')); assert not d['api_key_configured']; assert d['collector']['status'] in ['not_started','waiting_configuration']"
+          curl --fail --silent -H "Authorization: Bearer $ADMIN_API_TOKEN" http://localhost:8080/api/transactions > /tmp/transactions.json
+          python -c "import json; assert json.load(open('/tmp/transactions.json'))['total'] == 0"
+      - name: Container diagnostics
+        if: failure()
+        run: docker compose logs --tail=150
+      - name: Clean up
+        if: always()
+        run: docker compose down --volumes
