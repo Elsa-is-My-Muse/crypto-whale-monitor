@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a concrete improvement with a use case and testable result.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you solving?
+      description: Describe the operator or contributor task that is difficult today.
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Give a concrete before/after example and how we could verify it.
+    validations: {required: true}
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Provider contract or supporting evidence
+      description: For a data source, include official docs, coverage and data-rights constraints. Never attach credentials.
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: How would you like to help?
+      options:
+        - I can test the result
+        - I can contribute an implementation
+        - I can help clarify the use case

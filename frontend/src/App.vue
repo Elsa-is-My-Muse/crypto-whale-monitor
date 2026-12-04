@@ -1,8 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { t } from "./i18n";
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from "vue";
 import type { EChartsCoreOption } from "echarts/core";
 import { accessToken, api, streamState, subscribeEvents } from "./api";
-import { flowNames, localTime, money, quantity, stateNames } from "./format";
+import {
+  flowNames,
+  localTime,
+  observationPeriod,
+  money,
+  quantity,
+  stateNames,
+} from "./format";
 import type {
   Flows,
   Graph,
@@ -16,10 +31,15 @@ import type {
   WatchAddress,
   WatchHistory,
 } from "./types";
-import Chart from "./components/Chart.vue";
+import { isDemo, logoUrl } from "./mode";
+import { rulePresets, type RulePreset } from "./presets";
+const Chart = defineAsyncComponent(() => import("./components/Chart.vue"));
 import Icon from "./components/Icon.vue";
+import LocaleSwitch from "./components/LocaleSwitch.vue";
+import DemoBanner from "./components/DemoBanner.vue";
 import TransactionTable from "./components/TransactionTable.vue";
 
+const presetBusy = ref(false);
 const token = ref("");
 const authenticated = ref(false);
 const page = ref("overview");
@@ -48,31 +68,51 @@ const loading = ref(false);
 const error = ref("");
 const notice = ref("");
 const periodOptions = [1, 6, 24, 72, 168];
-const nav = [
-  { id: "overview", name: "情报总览", icon: "grid", group: "INTELLIGENCE" },
+const nav = computed(() => [
+  { id: "overview", name: t("情报总览"), icon: "grid", group: "INTELLIGENCE" },
   {
     id: "transactions",
-    name: "巨鲸实时交易",
+    name: t("巨鲸实时交易"),
     icon: "pulse",
     group: "INTELLIGENCE",
   },
-  { id: "flows", name: "交易所资金流向", icon: "flow", group: "INTELLIGENCE" },
+  {
+    id: "flows",
+    name: t("交易所资金流向"),
+    icon: "flow",
+    group: "INTELLIGENCE",
+  },
   {
     id: "addresses",
-    name: "巨鲸地址追踪",
+    name: t("巨鲸地址追踪"),
     icon: "wallet",
     group: "INTELLIGENCE",
   },
   {
     id: "stablecoins",
-    name: "稳定币监控",
+    name: t("稳定币监控"),
     icon: "coin",
     group: "INTELLIGENCE",
   },
-  { id: "rules", name: "自定义告警规则", icon: "sliders", group: "OPERATIONS" },
-  { id: "notifications", name: "通知投递", icon: "bell", group: "OPERATIONS" },
-  { id: "settings", name: "系统状态", icon: "settings", group: "OPERATIONS" },
-];
+  {
+    id: "rules",
+    name: t("自定义告警规则"),
+    icon: "sliders",
+    group: "OPERATIONS",
+  },
+  {
+    id: "notifications",
+    name: t("通知投递"),
+    icon: "bell",
+    group: "OPERATIONS",
+  },
+  {
+    id: "settings",
+    name: t("系统状态"),
+    icon: "settings",
+    group: "OPERATIONS",
+  },
+]);
 const isCollecting = computed(
   () =>
     status.value?.collector.status === "connected" &&
@@ -80,8 +120,9 @@ const isCollecting = computed(
 );
 const statusLabel = computed(() =>
   status.value?.collector.heartbeat_stale
-    ? "采集心跳已过期"
-    : stateNames[status.value?.collector.status || "not_started"] || "状态未知",
+    ? t("采集心跳已过期")
+    : stateNames.value[status.value?.collector.status || "not_started"] ||
+      t("状态未知"),
 );
 const visibleRows = computed(() => {
   const term = searchFilter.value.trim().toLowerCase();
@@ -120,7 +161,7 @@ async function invoke<T>(
     if (successMessage) notice.value = successMessage;
     return result;
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "请求失败";
+    error.value = failure instanceof Error ? failure.message : t("请求失败");
     return undefined;
   }
 }
@@ -173,7 +214,7 @@ async function loadCore() {
 async function login() {
   accessToken.value = token.value.trim();
   if (!accessToken.value) {
-    error.value = "请输入工作空间访问令牌";
+    error.value = t("请输入工作空间访问令牌");
     return;
   }
   const connected = await invoke(async () => {
@@ -181,7 +222,7 @@ async function login() {
     return true;
   });
   if (connected) {
-    sessionStorage.setItem("cwm-access-token", accessToken.value);
+    if (!isDemo) sessionStorage.setItem("cwm-access-token", accessToken.value);
     abort?.abort();
     abort = new AbortController();
     void subscribeEvents(abort.signal, () => {
@@ -204,6 +245,27 @@ async function openTransaction(item: Transaction) {
   );
   if (result) selected.value = result;
 }
+async function addPreset(preset: RulePreset) {
+  if (
+    presetBusy.value ||
+    rules.value.some((rule) => rule.name === preset.rule.name)
+  )
+    return;
+  presetBusy.value = true;
+  try {
+    const result = await invoke(
+      () =>
+        api<Rule>("/rules", {
+          method: "POST",
+          body: JSON.stringify(preset.rule),
+        }),
+      t("告警规则已创建"),
+    );
+    if (result) await reload();
+  } finally {
+    presetBusy.value = false;
+  }
+}
 async function createRule(event: Event) {
   const form = event.currentTarget as HTMLFormElement;
   const data = new FormData(form);
@@ -224,12 +286,12 @@ async function createRule(event: Event) {
     include_internal: false,
   };
   if (body.min_amount && symbols.length !== 1) {
-    error.value = "数量门槛必须且只能选择一种资产";
+    error.value = t("数量门槛必须且只能选择一种资产");
     return;
   }
   const result = await invoke(
     () => api<Rule>("/rules", { method: "POST", body: JSON.stringify(body) }),
-    "告警规则已创建",
+    t("告警规则已创建"),
   );
   if (result) {
     form.reset();
@@ -252,7 +314,7 @@ async function saveWatch(event: Event) {
           notify: true,
         }),
       }),
-    "观察地址已添加",
+    t("观察地址已添加"),
   );
   if (result) {
     form.reset();
@@ -260,13 +322,13 @@ async function saveWatch(event: Event) {
   }
 }
 async function removeWatch(item: WatchAddress) {
-  if (!window.confirm(`移除观察地址“${item.label}”？`)) return;
+  if (!window.confirm(t("移除观察地址“{v0}”？", { v0: item.label }))) return;
   await invoke(async () => {
     await api(`/watchlist/${encodeURIComponent(item.id)}`, {
       method: "DELETE",
     });
     await loadCore();
-  }, "观察地址已移除");
+  }, t("观察地址已移除"));
 }
 async function inspectAddress(item: WatchAddress) {
   const result = await invoke(() =>
@@ -281,11 +343,11 @@ async function inspectAddress(item: WatchAddress) {
   }
 }
 async function deleteRule(rule: Rule) {
-  if (!window.confirm(`删除规则“${rule.name}”？`)) return;
+  if (!window.confirm(t("删除规则“{v0}”？", { v0: rule.name }))) return;
   await invoke(async () => {
     await api(`/rules/${encodeURIComponent(rule.id)}`, { method: "DELETE" });
     await loadCore();
-  }, "规则已删除");
+  }, t("规则已删除"));
 }
 async function setRule(rule: Rule, value: boolean) {
   const { id, ...body } = rule;
@@ -303,7 +365,7 @@ async function retry(id: string) {
       method: "POST",
     });
     await loadCore();
-  }, "已重新加入发送队列");
+  }, t("已重新加入发送队列"));
 }
 async function saveLabel(event: Event) {
   const form = event.currentTarget as HTMLFormElement;
@@ -316,7 +378,7 @@ async function saveLabel(event: Event) {
   };
   const result = await invoke(
     () => api<Label>("/labels", { method: "POST", body: JSON.stringify(body) }),
-    "机构标签已保存，新交易将使用此标签",
+    t("机构标签已保存，新交易将使用此标签"),
   );
   if (result) {
     form.reset();
@@ -324,11 +386,11 @@ async function saveLabel(event: Event) {
   }
 }
 async function removeLabel(label: Label) {
-  if (!window.confirm(`删除“${label.owner}”的地址标签？`)) return;
+  if (!window.confirm(t("删除“{v0}”的地址标签？", { v0: label.owner }))) return;
   await invoke(async () => {
     await api(`/labels/${encodeURIComponent(label.id)}`, { method: "DELETE" });
     await loadCore();
-  }, "地址标签已删除");
+  }, t("地址标签已删除"));
 }
 function exportCsv() {
   const header = [
@@ -372,7 +434,7 @@ function exportCsv() {
   link.download = `whale-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
   link.click();
   URL.revokeObjectURL(url);
-  notice.value = "已导出当前页面交易 CSV";
+  notice.value = t("已导出当前页面交易 CSV");
 }
 function logout() {
   abort?.abort();
@@ -504,7 +566,9 @@ onMounted(() => {
   clockTimer = window.setInterval(() => {
     now.value = Date.now();
   }, 15000);
-  const saved = sessionStorage.getItem("cwm-access-token");
+  const saved = isDemo
+    ? "browser-only-demo"
+    : sessionStorage.getItem("cwm-access-token");
   if (saved) {
     token.value = saved;
     void login();
@@ -528,19 +592,21 @@ onUnmounted(() => {
         href="https://github.com/Elsa-is-My-Muse/crypto-whale-monitor"
         target="_blank"
         rel="noreferrer"
-        ><img src="/whale.svg" width="40" height="40" alt="" /><span
+        ><img :src="logoUrl" width="40" height="40" alt="" /><span
           class="brand-word"
           >WHALE<span>ON-CHAIN INTELLIGENCE</span></span
-        ><span class="brand-version">v0.1</span></a
+        ><span class="brand-version">v0.2</span></a
       >
       <div class="sidebar-account">
         <span class="account-avatar"><Icon name="shield" :size="17" /></span>
         <div>
-          <strong>个人工作空间</strong><small>SELF-HOSTED INSTANCE</small>
+          <strong>{{ t("个人工作空间") }}</strong><small
+            >SELF-HOSTED INSTANCE</small
+          >
         </div>
         <i class="status-dot dot-green"></i>
       </div>
-      <nav class="nav-list" aria-label="主导航">
+      <nav class="nav-list" :aria-label="t('主导航')">
         <template v-for="(item, index) in nav" :key="item.id"
           ><div
             v-if="index === 0 || item.group !== nav[index - 1]?.group"
@@ -573,7 +639,12 @@ onUnmounted(() => {
         <div class="api-plan">
           <div class="api-plan-head">
             <span class="api-plan-icon"><Icon name="pulse" :size="19" /></span
-            ><span>Whale Alert API<small>官方实时数据源</small></span>
+            ><span
+              >{{ isDemo ? "SYNTHETIC SANDBOX" : "Whale Alert API"
+              }}<small>{{
+                isDemo ? t("浏览器内合成样本") : t("官方实时数据源")
+              }}</small></span
+            >
           </div>
           <div class="api-state">
             <i
@@ -583,7 +654,7 @@ onUnmounted(() => {
             >{{ statusLabel }}
           </div>
           <button class="api-plan-link" @click="changePage('settings')">
-            查看连接状态 <Icon name="arrow" :size="14" />
+            {{ t("查看连接状态") }} <Icon name="arrow" :size="14" />
           </button>
         </div>
         <div class="sidebar-meta">
@@ -598,6 +669,8 @@ onUnmounted(() => {
       </div>
     </aside>
     <main class="main-area" :class="{ 'main-unauthenticated': !authenticated }">
+      <DemoBanner v-if="isDemo" @navigate="changePage" />
+      <div v-if="!authenticated" class="login-language"><LocaleSwitch /></div>
       <header v-if="authenticated" class="topbar">
         <div class="breadcrumb">
           <span>WORKSPACE</span><Icon name="chevron" :size="13" /><strong>{{
@@ -605,26 +678,41 @@ onUnmounted(() => {
           }}</strong>
         </div>
         <div class="topbar-right">
+          <LocaleSwitch />
           <label class="period-select"
-            >观察窗口<select v-model.number="period" aria-label="统计周期">
+            >{{ t("观察窗口")
+            }}<select v-model.number="period" :aria-label="t('统计周期')">
               <option v-for="hour in periodOptions" :key="hour" :value="hour">
-                过去 {{ hour < 24 ? `${hour} 小时` : `${hour / 24} 天` }}
+                {{ t("过去") }} {{ observationPeriod(hour) }}
               </option>
             </select></label
           ><span class="header-divider"></span
           ><span class="live-indicator"
             ><i :class="{ 'is-live': isCollecting }"></i>{{ statusLabel }}</span
-          ><button class="icon-button" aria-label="立即刷新" @click="reload">
+          ><button
+            class="icon-button"
+            :aria-label="t('立即刷新')"
+            @click="reload"
+          >
             <Icon name="refresh" :size="17" /></button
-          ><button class="user-pill" title="退出登录" @click="logout">
-            <span class="user-avatar">W</span><span>管理员</span
+          ><button
+            v-if="!isDemo"
+            class="user-pill"
+            :title="t('退出登录')"
+            @click="logout"
+          >
+            <span class="user-avatar">W</span><span>{{ t("管理员") }}</span
             ><Icon name="chevron" :size="13" />
           </button>
         </div>
       </header>
       <section v-if="error" class="message-banner error-banner" role="alert">
         <Icon name="pulse" :size="16" /><span>{{ error }}</span
-        ><button class="icon-button" aria-label="关闭错误" @click="error = ''">
+        ><button
+          class="icon-button"
+          :aria-label="t('关闭错误')"
+          @click="error = ''"
+        >
           <Icon name="close" :size="15" />
         </button>
       </section>
@@ -634,7 +722,11 @@ onUnmounted(() => {
         role="status"
       >
         <Icon name="check" :size="16" /><span>{{ notice }}</span
-        ><button class="icon-button" aria-label="关闭提示" @click="notice = ''">
+        ><button
+          class="icon-button"
+          :aria-label="t('关闭提示')"
+          @click="notice = ''"
+        >
           <Icon name="close" :size="15" />
         </button>
       </section>
@@ -643,20 +735,22 @@ onUnmounted(() => {
         class="message-banner warning-banner"
         role="alert"
       >
-        <Icon name="pulse" :size="16" /><span
-          >采集器存在超出重放窗口的数据缺口，观察期间可能有交易缺失。</span
+        <Icon name="pulse" :size="16" /><span>{{
+          t("采集器存在超出重放窗口的数据缺口，观察期间可能有交易缺失。")
+        }}</span
         ><button class="text-button" @click="changePage('settings')">
-          查看记录
+          {{ t("查看记录") }}
         </button>
       </section>
       <section
-        v-if="authenticated && !status?.api_key_configured"
+        v-if="authenticated && !isDemo && !status?.api_key_configured"
         class="message-banner warning-banner"
       >
-        <Icon name="settings" :size="16" /><span
-          >配置 Whale Alert API 密钥后，系统将自动开始采集真实链上事件。</span
+        <Icon name="settings" :size="16" /><span>{{
+          t("配置 Whale Alert API 密钥后，系统将自动开始采集真实链上事件。")
+        }}</span
         ><button class="text-button" @click="changePage('settings')">
-          配置指南 <Icon name="arrow" :size="13" />
+          {{ t("配置指南") }} <Icon name="arrow" :size="13" />
         </button>
       </section>
 
@@ -664,20 +758,23 @@ onUnmounted(() => {
         <div class="login-panel">
           <img
             class="login-logo"
-            src="/whale.svg"
+            :src="logoUrl"
             width="58"
             height="58"
             alt="Crypto Whale Monitor"
           /><span class="eyebrow"
             ><i></i> OPEN-SOURCE ON-CHAIN INTELLIGENCE</span
           >
-          <h1>读懂资金流向，<br /><em>洞察链上异动。</em></h1>
+          <h1>
+            {{ t("读懂资金流向，") }}<br /><em>{{ t("洞察链上异动。") }}</em>
+          </h1>
           <p class="login-lede">
-            从巨鲸转账到交易所流向，让每一个信号有迹可循。<br />实时采集 ·
-            透明规则 · 可靠通知
+            {{ t("从巨鲸转账到交易所流向，让每一个信号有迹可循。") }}<br />{{
+              t("实时采集 · 透明规则 · 可靠通知")
+            }}
           </p>
           <form class="login-form" @submit.prevent="login">
-            <label for="admin-token">工作空间访问令牌</label>
+            <label for="admin-token">{{ t("工作空间访问令牌") }}</label>
             <div class="login-input">
               <Icon name="shield" :size="17" /><input
                 id="admin-token"
@@ -690,13 +787,14 @@ onUnmounted(() => {
               />
             </div>
             <button class="login-submit" :disabled="loading" type="submit">
-              {{ loading ? "正在连接…" : "进入监控工作空间" }}
+              {{ loading ? t("正在连接…") : t("进入监控工作空间") }}
               <Icon name="arrow" :size="16" />
             </button>
           </form>
           <div class="login-foot">
             <span
-              ><i class="status-dot dot-green"></i> 自部署 · 数据由你掌控</span
+              ><i class="status-dot dot-green"></i>
+              {{ t("自部署 · 数据由你掌控") }}</span
             ><span>MIT LICENSE</span>
           </div>
           <a
@@ -704,7 +802,7 @@ onUnmounted(() => {
             href="https://github.com/Elsa-is-My-Muse/crypto-whale-monitor"
             target="_blank"
             rel="noreferrer"
-            >查看开源项目与部署指南 <Icon name="external" :size="14"
+            >{{ t("查看开源项目与部署指南") }} <Icon name="external" :size="14"
           /></a>
         </div>
         <div class="login-aside" aria-hidden="true">
@@ -713,7 +811,7 @@ onUnmounted(() => {
           ><span class="orbit orbit-three"></span
           ><span class="radar-sweep"></span>
           <div class="radar-center">
-            <img src="/whale.svg" width="76" height="76" alt="" />
+            <img :src="logoUrl" width="76" height="76" alt="" />
           </div>
           <span class="radar-mark mark-one"
             ><i></i> BTC <small>BITCOIN</small></span
@@ -733,7 +831,9 @@ onUnmounted(() => {
           class="message-banner warning-banner"
           role="status"
         >
-          演示界面 · 当前使用独立浏览器测试的合成样本，非实时市场数据。
+          {{
+            t("演示界面 · 当前使用独立浏览器测试的合成样本，非实时市场数据。")
+          }}
         </section>
         <div v-if="page === 'overview'" class="page-container">
           <div class="page-heading">
@@ -742,22 +842,25 @@ onUnmounted(() => {
                 >INTELLIGENCE OVERVIEW <i class="eyebrow-line"></i
               ></span>
               <h1>
-                每一笔资金，都有迹可循。<span class="heading-spark">✳</span>
+                {{ t("每一笔资金，都有迹可循。")
+                }}<span class="heading-spark">✳</span>
               </h1>
               <p>
-                你的链上资金观察台 <span class="heading-separator">/</span>
-                {{ localTime(new Date(now).toISOString()) }} · 本地时间
+                {{ t("你的链上资金观察台") }}
+                <span class="heading-separator">/</span>
+                {{ localTime(new Date(now).toISOString()) }}
+                {{ t("· 本地时间") }}
               </p>
             </div>
             <button class="secondary-button" @click="exportCsv">
-              <Icon name="external" :size="15" />导出交易
+              <Icon name="external" :size="15" />{{ t("导出交易") }}
             </button>
           </div>
           <div class="metric-grid">
             <article class="metric-card">
               <div class="metric-header">
-                <span>追踪资金总额</span
-                ><span class="metric-icon mint"
+                <span>{{ t("追踪资金总额") }}</span><span
+                  class="metric-icon mint"
                   ><Icon name="flow" :size="17"
                 /></span>
               </div>
@@ -765,14 +868,16 @@ onUnmounted(() => {
                 overview ? money(overview.value_usd, true) : "—"
               }}</strong>
               <div class="metric-footer">
-                <span>观察窗口内累计交易估值</span
-                ><span class="metric-accent">USD</span>
+                <span>{{ t("观察窗口内累计交易估值") }}</span><span
+                  class="metric-accent"
+                  >USD</span
+                >
               </div>
             </article>
             <article class="metric-card">
               <div class="metric-header">
-                <span>捕获巨鲸交易</span
-                ><span class="metric-icon blue"
+                <span>{{ t("捕获巨鲸交易") }}</span><span
+                  class="metric-icon blue"
                   ><Icon name="pulse" :size="17"
                 /></span>
               </div>
@@ -780,14 +885,16 @@ onUnmounted(() => {
                 (overview?.transactions ?? 0).toLocaleString()
               }}</strong>
               <div class="metric-footer">
-                <span>去重后入库的真实链上事件</span
-                ><span class="metric-accent blue-text">EVENTS</span>
+                <span>{{ t("去重后入库的链上事件") }}</span><span
+                  class="metric-accent blue-text"
+                  >EVENTS</span
+                >
               </div>
             </article>
             <article class="metric-card">
               <div class="metric-header">
-                <span>高关注异动</span
-                ><span class="metric-icon orange"
+                <span>{{ t("高关注异动") }}</span><span
+                  class="metric-icon orange"
                   ><Icon name="pulse" :size="17"
                 /></span>
               </div>
@@ -795,14 +902,16 @@ onUnmounted(() => {
                 (overview?.high_attention ?? 0).toLocaleString()
               }}</strong>
               <div class="metric-footer">
-                <span>未校准关注评分 ≥ 60</span
-                ><span class="metric-accent amber">待研判</span>
+                <span>{{ t("未校准关注评分 ≥ 60") }}</span><span
+                  class="metric-accent amber"
+                  >{{ t("待研判") }}</span
+                >
               </div>
             </article>
             <article class="metric-card">
               <div class="metric-header">
-                <span>已识别内部调仓</span
-                ><span class="metric-icon purple"
+                <span>{{ t("已识别内部调仓") }}</span><span
+                  class="metric-icon purple"
                   ><Icon name="wallet" :size="17"
                 /></span>
               </div>
@@ -810,8 +919,10 @@ onUnmounted(() => {
                 (overview?.internal_transactions ?? 0).toLocaleString()
               }}</strong>
               <div class="metric-footer">
-                <span>资金流统计与默认通知中排除</span
-                ><span class="metric-accent violet">FILTERED</span>
+                <span>{{ t("资金流统计与默认通知中排除") }}</span><span
+                  class="metric-accent violet"
+                  >FILTERED</span
+                >
               </div>
             </article>
           </div>
@@ -820,46 +931,51 @@ onUnmounted(() => {
               <div class="panel-header">
                 <div>
                   <h2>
-                    交易所资金流向
+                    {{ t("交易所资金流向") }}
                     <span class="panel-sub-label">EXCHANGE FLOWS</span>
                   </h2>
-                  <p>主要交易所 · 按小时观察美元流入</p>
+                  <p>{{ t("主要交易所 · 按小时观察美元流入") }}</p>
                 </div>
                 <button class="subtle-link" @click="changePage('flows')">
-                  查看详情 <Icon name="arrow" :size="14" />
+                  {{ t("查看详情") }} <Icon name="arrow" :size="14" />
                 </button>
               </div>
               <div class="flow-chart-summary">
                 <strong
                   >{{ money(exchangeTotal, true) }}
-                  <small>观察流入 + 流出</small></strong
-                ><span>过去 {{ period }} 小时</span>
+                  <small>{{ t("观察流入 + 流出") }}</small></strong
+                ><span>{{ t("过去") }} {{ period }} {{ t("小时") }}</span>
               </div>
               <Chart
                 v-if="flows?.series.length"
                 :option="inflowOption"
-                label="各交易所逐小时美元流入趋势折线图"
+                :label="t('各交易所逐小时美元流入趋势折线图')"
               />
               <div v-else class="chart-empty">
                 <div class="empty-chart-grid">
                   <span></span><span></span><span></span><span></span>
                 </div>
                 <div class="chart-empty-text">
-                  <Icon name="flow" :size="27" /><strong
-                    >等待交易所资金信号</strong
-                  ><span>接入真实交易后，小时级资金流将在这里呈现</span>
+                  <Icon name="flow" :size="27" /><strong>{{
+                    t("等待交易所资金信号")
+                  }}</strong
+                  ><span>{{
+                    t("接入真实交易后，小时级资金流将在这里呈现")
+                  }}</span>
                 </div>
               </div>
               <div class="chart-legend-foot">
-                <span><i class="legend-dot"></i>仅显示实际观察到的数据</span
-                ><span>同所内部转移已排除</span>
+                <span
+                  ><i class="legend-dot"></i
+                  >{{ t("仅显示实际观察到的数据") }}</span
+                ><span>{{ t("同所内部转移已排除") }}</span>
               </div>
             </article>
             <article class="panel asset-panel">
               <div class="panel-header">
                 <div>
-                  <h2>资产分布</h2>
-                  <p>按交易美元估值统计</p>
+                  <h2>{{ t("资产分布") }}</h2>
+                  <p>{{ t("按交易美元估值统计") }}</p>
                 </div>
                 <span class="neutral-badge"
                   >{{ overview?.assets.length ?? 0 }} ASSETS</span
@@ -868,7 +984,7 @@ onUnmounted(() => {
               <div v-if="overview?.assets.length" class="asset-chart-wrap">
                 <Chart
                   :option="distributionOption"
-                  label="监控资产转账金额分布环图"
+                  :label="t('监控资产转账金额分布环图')"
                 />
                 <div class="donut-caption">
                   <strong>{{ overview.transactions }}</strong><span
@@ -880,8 +996,8 @@ onUnmounted(() => {
                 <div class="asset-empty-icon">
                   <Icon name="coin" :size="25" />
                 </div>
-                <strong>等待第一笔真实交易</strong>
-                <p>你的资产分布，将从这里开始。</p>
+                <strong>{{ t("等待第一笔真实交易") }}</strong>
+                <p>{{ t("你的资产分布，将从这里开始。") }}</p>
               </div>
               <div class="asset-legend">
                 <div
@@ -905,22 +1021,23 @@ onUnmounted(() => {
             <div class="panel-header transaction-heading">
               <div>
                 <h2>
-                  实时巨鲸异动 <span class="neutral-badge">LATEST EVENTS</span>
+                  {{ t("实时巨鲸异动") }}
+                  <span class="neutral-badge">LATEST EVENTS</span>
                 </h2>
-                <p>持续采集、去重与入库，保留每笔交易的链上证据。</p>
+                <p>{{ t("持续采集、去重与入库，保留每笔交易的链上证据。") }}</p>
               </div>
               <div class="panel-actions">
                 <label class="search-box"
                   ><Icon name="search" :size="15" /><input
                     v-model="searchFilter"
-                    placeholder="搜索钱包或交易哈希"
-                    aria-label="搜索交易" /></label
+                    :placeholder="t('搜索钱包或交易哈希')"
+                    :aria-label="t('搜索交易')" /></label
                 ><select
                   v-model="symbolFilter"
                   class="filter-select"
-                  aria-label="筛选币种"
+                  :aria-label="t('筛选币种')"
                 >
-                  <option value="">全部资产</option>
+                  <option value="">{{ t("全部资产") }}</option>
                   <option
                     v-for="asset in [
                       'BTC',
@@ -946,7 +1063,7 @@ onUnmounted(() => {
               class="table-view-all"
               @click="changePage('transactions')"
             >
-              查看全部链上事件 <Icon name="arrow" :size="15" />
+              {{ t("查看全部链上事件") }} <Icon name="arrow" :size="15" />
             </button>
           </div>
           <footer class="page-footer">
@@ -954,9 +1071,11 @@ onUnmounted(() => {
               ><i class="status-dot dot-green"></i> CRYPTO WHALE MONITOR
               <span class="footer-dot">·</span>
               {{
-                streamState === "connected" ? "实时事件通道" : "15 秒自动刷新"
+                streamState === "connected"
+                  ? t("实时事件通道")
+                  : t("15 秒自动刷新")
               }}</span
-            ><span>关注评分是未校准排序，不代表市场风险概率</span>
+            ><span>{{ t("关注评分是未校准排序，不代表市场风险概率") }}</span>
           </footer>
         </div>
 
@@ -965,22 +1084,23 @@ onUnmounted(() => {
             <div>
               <span class="eyebrow">LIVE TRANSACTION STREAM</span>
               <h1>
-                巨鲸实时交易
+                {{ t("巨鲸实时交易") }}
                 <span class="heading-count"
-                  >{{ total.toLocaleString() }} 笔</span
+                  >{{ total.toLocaleString() }} {{ t("笔") }}</span
                 >
               </h1>
-              <p>从交易路径到地址归属，以链上记录为依据。</p>
+              <p>{{ t("从交易路径到地址归属，以链上记录为依据。") }}</p>
             </div>
             <button class="secondary-button" @click="exportCsv">
-              <Icon name="external" :size="15" />导出当前页 CSV
+              <Icon name="external" :size="15" />{{ t("导出当前页 CSV") }}
             </button>
           </div>
           <div class="toolbar-panel">
             <div class="filter-bar">
               <label
-                >资产<select v-model="symbolFilter">
-                  <option value="">全部币种</option>
+                >{{ t("资产")
+                }}<select v-model="symbolFilter">
+                  <option value="">{{ t("全部币种") }}</option>
                   <option
                     v-for="asset in [
                       'BTC',
@@ -996,8 +1116,9 @@ onUnmounted(() => {
                   </option>
                 </select></label
               ><label
-                >资金方向<select v-model="flowFilter">
-                  <option value="">全部方向</option>
+                >{{ t("资金方向")
+                }}<select v-model="flowFilter">
+                  <option value="">{{ t("全部方向") }}</option>
                   <option
                     v-for="key in [
                       'inflow',
@@ -1015,15 +1136,17 @@ onUnmounted(() => {
                   </option>
                 </select></label
               ><label
-                >最低估值 USD<input
+                >{{ t("最低估值 USD")
+                }}<input
                   v-model="minimumUsd"
                   type="number"
                   min="0"
-                  placeholder="例如 1000000" /></label
+                  :placeholder="t('例如 1000000')" /></label
               ><label class="filter-search"
-                >搜索当前页<input
+                >{{ t("搜索当前页")
+                }}<input
                   v-model="searchFilter"
-                  placeholder="钱包 / 币种 / 哈希 / 地址" /></label
+                  :placeholder="t('钱包 / 币种 / 哈希 / 地址')" /></label
               ><button
                 class="secondary-button filter-reset"
                 @click="
@@ -1033,15 +1156,15 @@ onUnmounted(() => {
                   searchFilter = '';
                 "
               >
-                <Icon name="refresh" :size="14" />重置
+                <Icon name="refresh" :size="14" />{{ t("重置") }}
               </button>
             </div>
           </div>
           <div class="panel transaction-panel">
             <div class="panel-header">
               <div>
-                <h2>链上事件记录</h2>
-                <p>倒序排列 · 按数据源报告时间</p>
+                <h2>{{ t("链上事件记录") }}</h2>
+                <p>{{ t("倒序排列 · 按数据源报告时间") }}</p>
               </div>
               <span class="live-indicator"
                 ><i :class="{ 'is-live': isCollecting }"></i
@@ -1055,9 +1178,9 @@ onUnmounted(() => {
             />
             <div class="pagination">
               <span
-                >第 {{ pageNumber }} /
-                {{ Math.max(1, Math.ceil(total / pageSize)) }} 页 ·
-                {{ total }} 条</span
+                >{{ t("第") }} {{ pageNumber }} /
+                {{ Math.max(1, Math.ceil(total / pageSize)) }} {{ t("页 ·") }}
+                {{ total }} {{ t("条") }}</span
               >
               <div>
                 <button
@@ -1065,13 +1188,12 @@ onUnmounted(() => {
                   :disabled="pageNumber <= 1"
                   @click="pageNumber--"
                 >
-                  上一页</button
-                ><button
+                  {{ t("上一页") }}</button><button
                   class="secondary-button"
                   :disabled="pageNumber >= Math.ceil(total / pageSize)"
                   @click="pageNumber++"
                 >
-                  下一页
+                  {{ t("下一页") }}
                 </button>
               </div>
             </div>
@@ -1082,9 +1204,13 @@ onUnmounted(() => {
           <div class="page-heading">
             <div>
               <span class="eyebrow">CENTRALIZED EXCHANGE FLOWS</span>
-              <h1>交易所资金流向</h1>
+              <h1>{{ t("交易所资金流向") }}</h1>
               <p>
-                只有明确的地址归属进入统计。同一交易所内部调仓单独识别并排除。
+                {{
+                  t(
+                    "只有明确的地址归属进入统计。同一交易所内部调仓单独识别并排除。",
+                  )
+                }}
               </p>
             </div>
           </div>
@@ -1104,10 +1230,12 @@ onUnmounted(() => {
                 money(exchange.inflow_usd, true)
               }}</strong>
               <div class="metric-footer">
-                观察流入 <span>{{ exchange.count }} 笔参与事件</span>
+                {{ t("观察流入") }}
+                <span>{{ exchange.count }} {{ t("笔参与事件") }}</span>
               </div>
               <div class="exchange-outflow">
-                流出 <strong>{{ money(exchange.outflow_usd, true) }}</strong>
+                {{ t("流出") }}
+                <strong>{{ money(exchange.outflow_usd, true) }}</strong>
               </div>
               <div
                 class="exchange-net"
@@ -1117,8 +1245,7 @@ onUnmounted(() => {
                     : 'net-negative'
                 "
               >
-                <span>净流量</span
-                ><strong
+                <span>{{ t("净流量") }}</span><strong
                   >{{ Number(exchange.net_usd) >= 0 ? "+" : "−"
                   }}{{
                     money(Math.abs(Number(exchange.net_usd)), true)
@@ -1131,34 +1258,36 @@ onUnmounted(() => {
             <article class="panel flow-panel">
               <div class="panel-header">
                 <div>
-                  <h2>小时级交易所流入</h2>
-                  <p>无采集数据的小时保留缺口，不自动插值</p>
+                  <h2>{{ t("小时级交易所流入") }}</h2>
+                  <p>{{ t("无采集数据的小时保留缺口，不自动插值") }}</p>
                 </div>
                 <span class="neutral-badge"
-                  >{{ flows?.series.length ?? 0 }} 数据点</span
+                  >{{ flows?.series.length ?? 0 }} {{ t("数据点") }}</span
                 >
               </div>
               <Chart
                 v-if="flows?.series.length"
                 :option="inflowOption"
-                label="交易所逐小时流入比较图"
+                :label="t('交易所逐小时流入比较图')"
               />
               <div v-else class="chart-empty">
                 <div class="chart-empty-text">
-                  <Icon name="flow" :size="27" /><strong
-                    >等待真实资金流事件</strong
-                  >
+                  <Icon name="flow" :size="27" /><strong>{{
+                    t("等待真实资金流事件")
+                  }}</strong>
                 </div>
               </div>
               <div class="coverage-note">
-                交易所间转账计入双方；流入不等于已卖出，流出不等于买入。
+                {{
+                  t("交易所间转账计入双方；流入不等于已卖出，流出不等于买入。")
+                }}
               </div>
             </article>
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <h2>币种资金统计</h2>
-                  <p>按交易所与币种拆分原币数量</p>
+                  <h2>{{ t("币种资金统计") }}</h2>
+                  <p>{{ t("按交易所与币种拆分原币数量") }}</p>
                 </div>
               </div>
               <div class="flow-asset-list">
@@ -1174,20 +1303,22 @@ onUnmounted(() => {
                     ><strong>{{ asset.symbol }}</strong
                     ><small>{{ asset.exchange }}</small></span
                   ><span
-                    >入 {{ quantity(asset.inflow)
-                    }}<small>出 {{ quantity(asset.outflow) }}</small></span
+                    >{{ t("入") }} {{ quantity(asset.inflow)
+                    }}<small
+                      >{{ t("出") }} {{ quantity(asset.outflow) }}</small
+                    ></span
                   >
                 </div>
                 <p v-if="!flows?.assets.length" class="empty-inline">
-                  暂无足以归因至交易所的真实数据。
+                  {{ t("暂无足以归因至交易所的真实数据。") }}
                 </p>
               </div>
             </article>
           </div>
           <div class="coverage-note">
-            <Icon name="shield" :size="15" /><span
-              >观察统计只覆盖订阅捕获的交易，不能视为完整交易所净流入。</span
-            >
+            <Icon name="shield" :size="15" /><span>{{
+              t("观察统计只覆盖订阅捕获的交易，不能视为完整交易所净流入。")
+            }}</span>
           </div>
         </div>
 
@@ -1195,18 +1326,24 @@ onUnmounted(() => {
           <div class="page-heading">
             <div>
               <span class="eyebrow">TRACKED ADDRESS INTELLIGENCE</span>
-              <h1>巨鲸地址追踪</h1>
-              <p>保留地址事件历史、带时间的余额快照与可验证的交易关系。</p>
+              <h1>{{ t("巨鲸地址追踪") }}</h1>
+              <p>
+                {{
+                  t("保留地址事件历史、带时间的余额快照与可验证的交易关系。")
+                }}
+              </p>
             </div>
-            <span class="neutral-badge">{{ watches.length }} 个观察地址</span>
+            <span class="neutral-badge"
+              >{{ watches.length }} {{ t("个观察地址") }}</span
+            >
           </div>
           <div class="address-layout">
             <div class="address-main">
               <div class="panel">
                 <div class="panel-header">
                   <div>
-                    <h2>重点关注地址</h2>
-                    <p>仅当地址出现在已捕获交易中才会触发观察提醒</p>
+                    <h2>{{ t("重点关注地址") }}</h2>
+                    <p>{{ t("仅当地址出现在已捕获交易中才会触发观察提醒") }}</p>
                   </div>
                 </div>
                 <div class="address-list">
@@ -1229,31 +1366,34 @@ onUnmounted(() => {
                       class="subtle-link"
                       @click="inspectAddress(watch)"
                     >
-                      查看历史 <Icon name="arrow" :size="13" /></button
+                      {{ t("查看历史") }}
+                      <Icon name="arrow" :size="13" /></button
                     ><button
                       class="icon-button danger-icon"
-                      :aria-label="'移除 ' + watch.label"
+                      :aria-label="t('移除 ') + watch.label"
                       @click="removeWatch(watch)"
                     >
                       <Icon name="close" :size="15" />
                     </button>
                   </article>
                   <div v-if="!watches.length" class="empty-state compact">
-                    <Icon name="wallet" :size="30" /><strong
-                      >添加你的第一个观察地址</strong
-                    >
-                    <p>追踪公开地址，让关键资金流动不再被错过。</p>
+                    <Icon name="wallet" :size="30" /><strong>{{
+                      t("添加你的第一个观察地址")
+                    }}</strong>
+                    <p>{{ t("追踪公开地址，让关键资金流动不再被错过。") }}</p>
                   </div>
                 </div>
                 <div v-if="history" class="watch-history">
                   <div class="panel-header">
                     <div>
-                      <h2>{{ history.watch.label }} · 观察历史</h2>
-                      <p>最多近 500 条地址参与记录，不是完整链上账本</p>
+                      <h2>{{ history.watch.label }} {{ t("· 观察历史") }}</h2>
+                      <p>
+                        {{ t("最多近 500 条地址参与记录，不是完整链上账本") }}
+                      </p>
                     </div>
                     <button
                       class="icon-button"
-                      aria-label="关闭地址历史"
+                      :aria-label="t('关闭地址历史')"
                       @click="
                         history = null;
                         graph = null;
@@ -1268,27 +1408,30 @@ onUnmounted(() => {
                       :key="asset.symbol"
                       class="portfolio-card"
                     >
-                      <span>{{ asset.symbol }} · 观察流入</span
+                      <span>{{ asset.symbol }} {{ t("· 观察流入") }}</span
                       ><strong>{{ quantity(asset.observed_in) }}</strong
                       ><small
-                        >观察流出 {{ quantity(asset.observed_out) }} · 净变化
+                        >{{ t("观察流出") }} {{ quantity(asset.observed_out) }}
+                        {{ t("· 净变化") }}
                         {{ quantity(asset.observed_delta) }}</small
                       ><small v-if="asset.reported_balance !== null"
-                        >报告余额 {{ quantity(asset.reported_balance) }} ·
+                        >{{ t("报告余额") }}
+                        {{ quantity(asset.reported_balance) }} ·
                         {{
                           asset.balance_at ? localTime(asset.balance_at) : ""
                         }}</small
-                      ><small v-else>尚无数据源余额快照</small>
+                      ><small v-else>{{ t("尚无数据源余额快照") }}</small>
                     </article>
                   </div>
                   <Chart
                     v-if="graph?.nodes.length"
                     :option="graphOption"
-                    label="观察地址实际参与交易的资金关系图"
+                    :label="t('观察地址实际参与交易的资金关系图')"
                   />
                   <div class="coverage-note">
-                    地址 → 交易 → 地址。多输入交易不推断逐对资金关系。{{
-                      graph?.truncated ? "部分大交易节点已限制展示。" : ""
+                    {{ t("地址 → 交易 → 地址。多输入交易不推断逐对资金关系。")
+                    }}{{
+                      graph?.truncated ? t("部分大交易节点已限制展示。") : ""
                     }}
                   </div>
                   <div class="mini-transaction-list">
@@ -1305,7 +1448,7 @@ onUnmounted(() => {
                     </button>
                   </div>
                   <p v-if="!history.transactions.length" class="empty-inline">
-                    该地址尚未出现在已采集事件中。
+                    {{ t("该地址尚未出现在已采集事件中。") }}
                   </p>
                 </div>
               </div>
@@ -1313,15 +1456,16 @@ onUnmounted(() => {
             <form class="panel add-address-card" @submit.prevent="saveWatch">
               <div class="panel-header">
                 <div>
-                  <h2>添加观察地址</h2>
-                  <p>真实地址，持续观察</p>
+                  <h2>{{ t("添加观察地址") }}</h2>
+                  <p>{{ t("真实地址，持续观察") }}</p>
                 </div>
                 <span class="metric-icon mint"
                   ><Icon name="plus" :size="16"
                 /></span>
               </div>
               <label
-                >网络<select name="blockchain" required>
+                >{{ t("网络")
+                }}<select name="blockchain" required>
                   <option
                     v-for="chain in [
                       'bitcoin',
@@ -1340,46 +1484,56 @@ onUnmounted(() => {
                   </option>
                 </select></label
               ><label
-                >钱包公开地址<input
+                >{{ t("钱包公开地址")
+                }}<input
                   name="address"
                   required
                   minlength="8"
                   maxlength="200"
-                  placeholder="公开的链上地址" /></label
+                  :placeholder="t('公开的链上地址')" /></label
               ><label
-                >备注名称<input
+                >{{ t("备注名称")
+                }}<input
                   name="label"
                   required
                   maxlength="100"
-                  placeholder="例如：长期持币钱包" /></label
+                  :placeholder="t('例如：长期持币钱包')" /></label
               ><label
-                >观察休眠阈值（天）<input
+                >{{ t("观察休眠阈值（天）")
+                }}<input
                   name="dormant_days"
                   type="number"
                   min="1"
                   max="10000"
                   value="180" /></label
               ><button class="primary-button full-button" type="submit">
-                <Icon name="plus" :size="16" />添加地址并提醒
+                <Icon name="plus" :size="16" />{{ t("添加地址并提醒") }}
               </button>
               <div class="privacy-callout">
-                <Icon name="shield" :size="15" /><span
-                  >休眠只按已采集历史判断。没有前次观察的地址，不会声称已长期休眠。</span
-                >
+                <Icon name="shield" :size="15" /><span>{{
+                  t(
+                    "休眠只按已采集历史判断。没有前次观察的地址，不会声称已长期休眠。",
+                  )
+                }}</span>
               </div>
             </form>
           </div>
           <div class="panel labels-panel">
             <div class="panel-header">
               <div>
-                <h2>维护机构地址标签</h2>
-                <p>自定义标签用于新交易分析，不会自动改写历史归属。</p>
+                <h2>{{ t("维护机构地址标签") }}</h2>
+                <p>
+                  {{ t("自定义标签用于新交易分析，不会自动改写历史归属。") }}
+                </p>
               </div>
-              <span class="neutral-badge">{{ labels.length }} 个标签</span>
+              <span class="neutral-badge"
+                >{{ labels.length }} {{ t("个标签") }}</span
+              >
             </div>
             <form class="inline-form" @submit.prevent="saveLabel">
               <label
-                >链<select name="blockchain">
+                >{{ t("链")
+                }}<select name="blockchain">
                   <option
                     v-for="chain in [
                       'ethereum',
@@ -1396,21 +1550,24 @@ onUnmounted(() => {
                   </option>
                 </select></label
               ><label
-                >地址<input
+                >{{ t("地址")
+                }}<input
                   name="address"
                   minlength="8"
                   maxlength="200"
                   required
-                  placeholder="可验证的公开地址" /></label
+                  :placeholder="t('可验证的公开地址')" /></label
               ><label
-                >所属机构<input
+                >{{ t("所属机构")
+                }}<input
                   name="owner"
                   maxlength="100"
                   required
-                  placeholder="交易所 / Treasury" /></label
+                  :placeholder="t('交易所 / Treasury')" /></label
               ><label
-                >交易所<select name="exchange">
-                  <option value="">其他机构</option>
+                >{{ t("交易所")
+                }}<select name="exchange">
+                  <option value="">{{ t("其他机构") }}</option>
                   <option
                     v-for="exchange in [
                       'Binance',
@@ -1424,7 +1581,9 @@ onUnmounted(() => {
                     {{ exchange }}
                   </option>
                 </select></label
-              ><button class="primary-button" type="submit">保存标签</button>
+              ><button class="primary-button" type="submit">
+                {{ t("保存标签") }}
+              </button>
             </form>
             <div v-if="labels.length" class="label-chips">
               <span v-for="label in labels" :key="label.id" class="label-chip"
@@ -1433,7 +1592,7 @@ onUnmounted(() => {
                   >{{ label.blockchain }} ·
                   {{ label.address.slice(0, 10) }}…</small
                 ><button
-                  :aria-label="'删除 ' + label.owner + ' 标签'"
+                  :aria-label="t('删除 ') + label.owner + t(' 标签')"
                   @click="removeLabel(label)"
                 >
                   <Icon name="close" :size="13" /></button
@@ -1446,10 +1605,13 @@ onUnmounted(() => {
           <div class="page-heading">
             <div>
               <span class="eyebrow">STABLECOIN SUPPLY WATCH</span>
-              <h1>稳定币监控</h1>
+              <h1>{{ t("稳定币监控") }}</h1>
               <p>
-                分链观察 USDT、USDC
-                的铸造、销毁与转账，不把跨链共现当作已确认桥接。
+                {{
+                  t(
+                    "分链观察 USDT、USDC 的铸造、销毁与转账，不把跨链共现当作已确认桥接。",
+                  )
+                }}
               </p>
             </div>
             <span class="neutral-badge">USDT + USDC</span>
@@ -1461,7 +1623,7 @@ onUnmounted(() => {
               class="metric-card"
             >
               <div class="metric-header">
-                <span>{{ symbol }} 观察事件</span
+                <span>{{ symbol }} {{ t("观察事件") }}</span
                 ><span
                   class="asset-icon mini-asset"
                   :class="symbol.toLowerCase()"
@@ -1474,13 +1636,14 @@ onUnmounted(() => {
                   .reduce((sum, item) => sum + item.count, 0) ?? 0
               }}</strong>
               <div class="metric-footer">
-                {{ symbol === "USDT" ? "Tether" : "Circle" }} · 按网络识别
+                {{ symbol === "USDT" ? "Tether" : "Circle" }}
+                {{ t("· 按网络识别") }}
               </div>
             </article>
             <article class="metric-card">
               <div class="metric-header">
-                <span>观察铸造估值</span
-                ><span class="metric-icon mint"
+                <span>{{ t("观察铸造估值") }}</span><span
+                  class="metric-icon mint"
                   ><Icon name="plus" :size="17"
                 /></span>
               </div>
@@ -1493,12 +1656,12 @@ onUnmounted(() => {
                   true,
                 )
               }}</strong>
-              <div class="metric-footer">已捕获的 Mint 事件累计</div>
+              <div class="metric-footer">{{ t("已捕获的 Mint 事件累计") }}</div>
             </article>
             <article class="metric-card">
               <div class="metric-header">
-                <span>观察销毁估值</span
-                ><span class="metric-icon orange"
+                <span>{{ t("观察销毁估值") }}</span><span
+                  class="metric-icon orange"
                   ><Icon name="coin" :size="17"
                 /></span>
               </div>
@@ -1511,15 +1674,19 @@ onUnmounted(() => {
                   true,
                 )
               }}</strong>
-              <div class="metric-footer">已捕获的 Burn 事件累计</div>
+              <div class="metric-footer">{{ t("已捕获的 Burn 事件累计") }}</div>
             </article>
           </div>
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h2>稳定币分链事件统计</h2>
+                <h2>{{ t("稳定币分链事件统计") }}</h2>
                 <p>
-                  区分发行与销毁；查看单笔事件请前往实时交易筛选 USDT / USDC
+                  {{
+                    t(
+                      "区分发行与销毁；查看单笔事件请前往实时交易筛选 USDT / USDC",
+                    )
+                  }}
                 </p>
               </div>
             </div>
@@ -1527,12 +1694,12 @@ onUnmounted(() => {
               <table class="transaction-table">
                 <thead>
                   <tr>
-                    <th>资产</th>
-                    <th>网络</th>
-                    <th>事件类型</th>
-                    <th>原币数量</th>
-                    <th>估算价值</th>
-                    <th>事件数</th>
+                    <th>{{ t("资产") }}</th>
+                    <th>{{ t("网络") }}</th>
+                    <th>{{ t("事件类型") }}</th>
+                    <th>{{ t("原币数量") }}</th>
+                    <th>{{ t("估算价值") }}</th>
+                    <th>{{ t("事件数") }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1558,10 +1725,12 @@ onUnmounted(() => {
                   <tr v-if="!stablecoins?.by_chain.length">
                     <td colspan="6">
                       <div class="empty-state compact">
-                        <Icon name="coin" :size="29" /><strong
-                          >等待稳定币资金信号</strong
-                        >
-                        <p>铸造、销毁和大额转账将在这里按网络汇总。</p>
+                        <Icon name="coin" :size="29" /><strong>{{
+                          t("等待稳定币资金信号")
+                        }}</strong>
+                        <p>
+                          {{ t("铸造、销毁和大额转账将在这里按网络汇总。") }}
+                        </p>
                       </div>
                     </td>
                   </tr>
@@ -1569,11 +1738,11 @@ onUnmounted(() => {
               </table>
             </div>
             <div class="coverage-note">
-              <Icon
-                name="shield"
-                :size="15"
-              />采集告警无法代表全网供给；Treasury
-              铸造也不等于相同数量已流入市场。
+              <Icon name="shield" :size="15" />{{
+                t(
+                  "采集告警无法代表全网供给；Treasury 铸造也不等于相同数量已流入市场。",
+                )
+              }}
             </div>
           </div>
         </div>
@@ -1582,51 +1751,85 @@ onUnmounted(() => {
           <div class="page-heading">
             <div>
               <span class="eyebrow">RULE-BASED SIGNAL FILTERING</span>
-              <h1>自定义告警规则</h1>
+              <h1>{{ t("自定义告警规则") }}</h1>
               <p>
-                用明确条件定义值得关注的交易。同一事件匹配多条规则，也只生成一条通知。
+                {{
+                  t(
+                    "用明确条件定义值得关注的交易。同一事件匹配多条规则，也只生成一条通知。",
+                  )
+                }}
               </p>
             </div>
             <span class="neutral-badge"
-              >{{ rules.filter((rule) => rule.enabled).length }} 条启用</span
+              >{{ rules.filter((rule) => rule.enabled).length }}
+              {{ t("条启用") }}</span
             >
           </div>
           <div class="rule-layout">
+            <section class="rule-preset-panel panel">
+              <div class="panel-header">
+                <div>
+                  <h2>{{ t("从实用规则开始") }}</h2>
+                  <p>{{ t("点击即可启用；上游订阅过滤仍决定覆盖范围。") }}</p>
+                </div>
+              </div>
+              <div class="rule-presets">
+                <button
+                  v-for="preset in rulePresets"
+                  :key="preset.rule.name"
+                  class="rule-preset"
+                  :disabled="
+                    presetBusy ||
+                    rules.some((rule) => rule.name === preset.rule.name)
+                  "
+                  @click="addPreset(preset)"
+                >
+                  <Icon name="plus" :size="17" /><span
+                    ><strong>{{ t(preset.title) }}</strong
+                    ><small>{{ t(preset.description) }}</small></span
+                  >
+                </button>
+              </div>
+            </section>
             <form class="panel add-rule-card" @submit.prevent="createRule">
               <div class="panel-header">
                 <div>
-                  <h2>创建过滤规则</h2>
-                  <p>条件同时满足；多个规则间为“或”关系</p>
+                  <h2>{{ t("创建过滤规则") }}</h2>
+                  <p>{{ t("条件同时满足；多个规则间为“或”关系") }}</p>
                 </div>
                 <Icon name="sliders" :size="19" />
               </div>
               <label
-                >规则名称<input
+                >{{ t("规则名称")
+                }}<input
                   name="name"
                   maxlength="100"
                   required
-                  placeholder="例如：BTC 交易所大额流入"
+                  :placeholder="t('例如：BTC 交易所大额流入')"
               /></label>
               <div class="form-two-column">
                 <label
-                  >最低美元估值<input
+                  >{{ t("最低美元估值")
+                  }}<input
                     name="min_usd"
                     type="number"
                     min="0"
                     step="any"
                     placeholder="1000000" /></label
                 ><label
-                  >最低原币数量<input
+                  >{{ t("最低原币数量")
+                  }}<input
                     name="min_amount"
                     type="number"
                     min="0"
                     step="any"
-                    placeholder="留空则不限"
+                    :placeholder="t('留空则不限')"
                 /></label>
               </div>
               <fieldset>
                 <legend>
-                  资产 <span class="field-hint">数量门槛需只选一种</span>
+                  {{ t("资产") }}
+                  <span class="field-hint">{{ t("数量门槛需只选一种") }}</span>
                 </legend>
                 <div class="checkbox-grid">
                   <label
@@ -1647,7 +1850,8 @@ onUnmounted(() => {
               </fieldset>
               <fieldset>
                 <legend>
-                  交易类型 <span class="field-hint">留空则不限</span>
+                  {{ t("交易类型") }}
+                  <span class="field-hint">{{ t("留空则不限") }}</span>
                 </legend>
                 <div class="checkbox-grid">
                   <label
@@ -1660,8 +1864,9 @@ onUnmounted(() => {
                 </div>
               </fieldset>
               <label
-                >资金方向<select name="flow">
-                  <option value="">全部非内部流向</option>
+                >{{ t("资金方向")
+                }}<select name="flow">
+                  <option value="">{{ t("全部非内部流向") }}</option>
                   <option
                     v-for="flow in [
                       'inflow',
@@ -1679,7 +1884,8 @@ onUnmounted(() => {
               >
               <fieldset>
                 <legend>
-                  交易所 <span class="field-hint">留空则不限</span>
+                  {{ t("交易所") }}
+                  <span class="field-hint">{{ t("留空则不限") }}</span>
                 </legend>
                 <div class="checkbox-grid">
                   <label
@@ -1700,24 +1906,26 @@ onUnmounted(() => {
                 </div>
               </fieldset>
               <label
-                >最低关注评分<input
+                >{{ t("最低关注评分")
+                }}<input
                   name="min_score"
                   type="number"
                   min="0"
                   max="100"
                   value="0" /></label
               ><label class="check-label"
-                ><input name="notify" type="checkbox" checked />匹配后通过
-                Telegram 通知</label
+                ><input name="notify" type="checkbox" checked />{{
+                  t("匹配后通过 Telegram 通知")
+                }}</label
               ><button class="primary-button full-button" type="submit">
-                <Icon name="plus" :size="15" />创建并启用规则
+                <Icon name="plus" :size="15" />{{ t("创建并启用规则") }}
               </button>
             </form>
             <section class="rule-list-panel">
               <div class="panel-header">
                 <div>
-                  <h2>你的告警规则</h2>
-                  <p>首次部署预置常见的金额与币种门槛</p>
+                  <h2>{{ t("你的告警规则") }}</h2>
+                  <p>{{ t("首次部署预置常见的金额与币种门槛") }}</p>
                 </div>
                 <span class="neutral-badge">{{ rules.length }} RULES</span>
               </div>
@@ -1750,7 +1958,7 @@ onUnmounted(() => {
                       exchange
                     }}</span
                     ><span v-if="rule.min_score"
-                      >评分 ≥ {{ rule.min_score }}</span
+                      >{{ t("评分 ≥") }} {{ rule.min_score }}</span
                     >
                   </div>
                 </div>
@@ -1759,13 +1967,13 @@ onUnmounted(() => {
                     :checked="rule.enabled"
                     type="checkbox"
                     role="switch"
-                    :aria-label="'启用 ' + rule.name"
+                    :aria-label="t('启用 ') + rule.name"
                     @change="
                       setRule(rule, ($event.target as HTMLInputElement).checked)
                     "
                   /><button
                     class="icon-button danger-icon"
-                    :aria-label="'删除规则 ' + rule.name"
+                    :aria-label="t('删除规则 ') + rule.name"
                     @click="deleteRule(rule)"
                   >
                     <Icon name="close" :size="15" />
@@ -1773,14 +1981,16 @@ onUnmounted(() => {
                 </div>
               </article>
               <div v-if="!rules.length" class="empty-state compact">
-                <Icon name="sliders" :size="30" /><strong
-                  >创建你的第一条规则</strong
-                >
+                <Icon name="sliders" :size="30" /><strong>{{
+                  t("创建你的第一条规则")
+                }}</strong>
               </div>
               <div class="rule-contract">
-                <Icon name="shield" :size="17" /><span
-                  >规则只控制通知；已采集事件均会保留。上游订阅门槛仍决定能收到哪些交易。</span
-                >
+                <Icon name="shield" :size="17" /><span>{{
+                  t(
+                    "规则只控制通知；已采集事件均会保留。上游订阅门槛仍决定能收到哪些交易。",
+                  )
+                }}</span>
               </div>
             </section>
           </div>
@@ -1790,15 +2000,19 @@ onUnmounted(() => {
           <div class="page-heading">
             <div>
               <span class="eyebrow">DURABLE TELEGRAM DELIVERY</span>
-              <h1>通知投递</h1>
+              <h1>{{ t("通知投递") }}</h1>
               <p>
-                通知与交易在同一个数据库事务中入库，支持重试、租约恢复和死信重投。
+                {{
+                  t(
+                    "通知与交易在同一个数据库事务中入库，支持重试、租约恢复和死信重投。",
+                  )
+                }}
               </p>
             </div>
             <span class="neutral-badge">{{
               status?.telegram_enabled && status.telegram_configured
-                ? "TELEGRAM 已配置"
-                : "TELEGRAM 待配置"
+                ? t("TELEGRAM 已配置")
+                : t("TELEGRAM 待配置")
             }}</span>
           </div>
           <div class="metric-grid">
@@ -1823,29 +2037,31 @@ onUnmounted(() => {
               <strong class="metric-value">{{
                 overview?.notifications[state] ?? 0
               }}</strong>
-              <div class="metric-footer">持久化队列 · 所有历史</div>
+              <div class="metric-footer">{{ t("持久化队列 · 所有历史") }}</div>
             </article>
           </div>
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h2>近期消息记录</h2>
-                <p>成功状态表示 Telegram API 确认接收，并非收件人已读</p>
+                <h2>{{ t("近期消息记录") }}</h2>
+                <p>
+                  {{ t("成功状态表示 Telegram API 确认接收，并非收件人已读") }}
+                </p>
               </div>
               <button class="subtle-link" @click="changePage('settings')">
-                配置 Telegram <Icon name="arrow" :size="14" />
+                {{ t("配置 Telegram") }} <Icon name="arrow" :size="14" />
               </button>
             </div>
             <div class="table-scroll">
               <table class="transaction-table">
                 <thead>
                   <tr>
-                    <th>创建时间</th>
-                    <th>关联事件</th>
-                    <th>投递状态</th>
-                    <th>尝试次数</th>
-                    <th>错误 / 消息 ID</th>
-                    <th>操作</th>
+                    <th>{{ t("创建时间") }}</th>
+                    <th>{{ t("关联事件") }}</th>
+                    <th>{{ t("投递状态") }}</th>
+                    <th>{{ t("尝试次数") }}</th>
+                    <th>{{ t("错误 / 消息 ID") }}</th>
+                    <th>{{ t("操作") }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1879,18 +2095,22 @@ onUnmounted(() => {
                         class="text-button"
                         @click="retry(item.id)"
                       >
-                        重新投递
+                        {{ t("重新投递") }}
                       </button>
                     </td>
                   </tr>
                   <tr v-if="!notifications.length">
                     <td colspan="6">
                       <div class="empty-state compact">
-                        <Icon name="bell" :size="29" /><strong
-                          >通知队列为空</strong
-                        >
+                        <Icon name="bell" :size="29" /><strong>{{
+                          t("通知队列为空")
+                        }}</strong>
                         <p>
-                          配置机器人、启用通知后，后续命中规则的事件将自动入队。
+                          {{
+                            t(
+                              "配置机器人、启用通知后，后续命中规则的事件将自动入队。",
+                            )
+                          }}
                         </p>
                       </div>
                     </td>
@@ -1900,11 +2120,11 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="coverage-note">
-            <Icon name="shield" :size="15" /><span
-              >Telegram
-              不支持幂等请求。如果发送成功后进程恰好中断，恢复重试仍可能重复；通知中保留事件
-              ID 供识别。</span
-            >
+            <Icon name="shield" :size="15" /><span>{{
+              t(
+                "Telegram 不支持幂等请求。如果发送成功后进程恰好中断，恢复重试仍可能重复；通知中保留事件 ID 供识别。",
+              )
+            }}</span>
           </div>
         </div>
 
@@ -1912,18 +2132,18 @@ onUnmounted(() => {
           <div class="page-heading">
             <div>
               <span class="eyebrow">SELF-HOSTED DATA CONTROL</span>
-              <h1>系统状态</h1>
-              <p>让每一条信号的来源、覆盖范围与投递过程都可观察。</p>
+              <h1>{{ t("系统状态") }}</h1>
+              <p>{{ t("让每一条信号的来源、覆盖范围与投递过程都可观察。") }}</p>
             </div>
             <button class="secondary-button" @click="reload">
-              <Icon name="refresh" :size="15" />检查状态
+              <Icon name="refresh" :size="15" />{{ t("检查状态") }}
             </button>
           </div>
           <section class="panel">
             <div class="panel-header">
               <div>
-                <h2>采集器健康</h2>
-                <p>真实后台心跳 · 数据库持久化状态</p>
+                <h2>{{ t("采集器健康") }}</h2>
+                <p>{{ t("真实后台心跳 · 数据库持久化状态") }}</p>
               </div>
               <span class="live-indicator"
                 ><i :class="{ 'is-live': isCollecting }"></i
@@ -1932,58 +2152,56 @@ onUnmounted(() => {
             </div>
             <div class="health-grid">
               <article>
-                <span>官方 WebSocket</span
-                ><strong>{{
+                <span>{{ t("官方 WebSocket") }}</span><strong>{{
                   status?.api_key_configured
-                    ? "API 密钥已配置"
-                    : "等待配置 API 密钥"
+                    ? t("API 密钥已配置")
+                    : t("等待配置 API 密钥")
                 }}</strong>
               </article>
               <article>
-                <span>监控资产</span
-                ><strong>{{ status?.collection.symbols.join(", ") }}</strong>
+                <span>{{ t("监控资产") }}</span><strong>{{
+                  status?.collection.symbols.join(", ")
+                }}</strong>
               </article>
               <article>
-                <span>上游最小金额</span
-                ><strong>{{
+                <span>{{ t("上游最小金额") }}</span><strong>{{
                   status ? money(status.collection.min_value_usd) : "—"
                 }}</strong>
               </article>
               <article>
-                <span>预期套餐每小时上限</span
-                ><strong
-                  >{{ status?.collection.hourly_alert_limit }} 条 / 小时</strong
+                <span>{{ t("预期套餐每小时上限") }}</span><strong
+                  >{{ status?.collection.hourly_alert_limit }}
+                  {{ t("条 / 小时") }}</strong
                 >
               </article>
               <article>
-                <span>重放覆盖窗口</span
-                ><strong
-                  >{{
-                    (status?.collection.replay_window_seconds ?? 0) / 60
-                  }}
-                  分钟</strong
+                <span>{{ t("重放覆盖窗口") }}</span><strong
+                  >{{ (status?.collection.replay_window_seconds ?? 0) / 60 }}
+                  {{ t("分钟") }}</strong
                 >
               </article>
               <article>
-                <span>数据覆盖</span><strong>订阅告警 · 非完整账本</strong>
+                <span>{{ t("数据覆盖") }}</span><strong>{{
+                  t("订阅告警 · 非完整账本")
+                }}</strong>
               </article>
               <article>
-                <span>通知器</span
-                ><strong>{{
+                <span>{{ t("通知器") }}</span><strong>{{
                   stateNames[status?.states.notifier?.status || "not_started"]
                 }}</strong>
               </article>
               <article>
-                <span>校验拒绝事件</span
-                ><strong>{{ status?.rejected_events ?? 0 }} 条</strong>
+                <span>{{ t("校验拒绝事件") }}</span><strong
+                  >{{ status?.rejected_events ?? 0 }} {{ t("条") }}</strong
+                >
               </article>
             </div>
           </section>
           <section v-if="status?.gaps.length" class="panel settings-section">
             <div class="panel-header">
               <div>
-                <h2>数据缺口记录</h2>
-                <p>超过数据源重放窗口的离线时段</p>
+                <h2>{{ t("数据缺口记录") }}</h2>
+                <p>{{ t("超过数据源重放窗口的离线时段") }}</p>
               </div>
             </div>
             <div v-for="gap in status.gaps" :key="gap.id" class="gap-row">
@@ -1998,9 +2216,13 @@ onUnmounted(() => {
           <section class="panel settings-section">
             <div class="panel-header">
               <div>
-                <h2>连接真实数据源</h2>
+                <h2>{{ t("连接真实数据源") }}</h2>
                 <p>
-                  在服务器 .env 中配置，随后重建 worker；凭证不会经 API 返回。
+                  {{
+                    t(
+                      "在服务器 .env 中配置，随后重建 worker；凭证不会经 API 返回。",
+                    )
+                  }}
                 </p>
               </div>
               <Icon name="shield" :size="19" />
@@ -2009,34 +2231,42 @@ onUnmounted(() => {
               <article>
                 <span>01</span>
                 <div>
-                  <h3>配置 Whale Alert</h3>
+                  <h3>{{ t("配置 Whale Alert") }}</h3>
                   <p>
-                    在官方开发者控制台创建 API Key，填入
-                    <code>WHALE_ALERT_API_KEY</code>。Developer
-                    套餐仅供个人使用，数据再分发请确认供应商授权。
+                    {{ t("在官方开发者控制台创建 API Key，填入") }}
+                    <code>WHALE_ALERT_API_KEY</code
+                    >{{
+                      t(
+                        "。Developer 套餐仅供个人使用，数据再分发请确认供应商授权。",
+                      )
+                    }}
                   </p>
                 </div>
               </article>
               <article>
                 <span>02</span>
                 <div>
-                  <h3>配置 Telegram Bot</h3>
+                  <h3>{{ t("配置 Telegram Bot") }}</h3>
                   <p>
-                    创建自己的机器人，填入
-                    <code>TELEGRAM_BOT_TOKEN</code
-                    >、<code>TELEGRAM_CHAT_ID</code>，并设置
-                    <code>TELEGRAM_ENABLED=true</code>。
+                    {{ t("创建自己的机器人，填入") }}
+                    <code>TELEGRAM_BOT_TOKEN</code>、<code
+                      >TELEGRAM_CHAT_ID</code
+                    >{{ t("，并设置") }} <code>TELEGRAM_ENABLED=true</code>。
                   </p>
                 </div>
               </article>
               <article>
                 <span>03</span>
                 <div>
-                  <h3>应用并检查配置</h3>
+                  <h3>{{ t("应用并检查配置") }}</h3>
                   <p>
-                    运行
+                    {{ t("运行") }}
                     <code>docker compose up -d --force-recreate api worker</code
-                    >，检查采集心跳、规则和通知状态。密钥只保留在你自己的部署中。
+                    >{{
+                      t(
+                        "，检查采集心跳、规则和通知状态。密钥只保留在你自己的部署中。",
+                      )
+                    }}
                   </p>
                 </div>
               </article>
@@ -2045,31 +2275,34 @@ onUnmounted(() => {
           <section class="panel settings-section">
             <div class="panel-header">
               <div>
-                <h2>运行组件</h2>
-                <p>前后端分离 · Docker Compose</p>
+                <h2>{{ t("运行组件") }}</h2>
+                <p>{{ t("前后端分离 · Docker Compose") }}</p>
               </div>
-              <span class="neutral-badge">v0.1.0</span>
+              <span class="neutral-badge">v0.2.0</span>
             </div>
             <div class="stack-grid">
               <article
                 v-for="service in [
                   { name: 'web', description: 'Vue 3 · TypeScript · ECharts' },
-                  { name: 'api', description: 'FastAPI · API 鉴权与历史查询' },
+                  {
+                    name: 'api',
+                    description: t('FastAPI · API 鉴权与历史查询'),
+                  },
                   {
                     name: 'worker',
-                    description: '官方 WebSocket · Telegram 可靠投递',
+                    description: t('官方 WebSocket · Telegram 可靠投递'),
                   },
                   {
                     name: 'db',
-                    description: 'PostgreSQL · 事务、规则与通知队列',
+                    description: t('PostgreSQL · 事务、规则与通知队列'),
                   },
                   {
                     name: 'redis',
-                    description: '实时事件分发；不可用时自动轮询',
+                    description: t('实时事件分发；不可用时自动轮询'),
                   },
                   {
                     name: 'migrate',
-                    description: 'Alembic · 启动前数据库版本迁移',
+                    description: t('Alembic · 启动前数据库版本迁移'),
                   },
                 ]"
                 :key="service.name"
@@ -2084,8 +2317,9 @@ onUnmounted(() => {
             </div>
           </section>
           <footer class="page-footer">
-            <span>MIT 开源软件 · 无内置数据与 API 凭证</span
-            ><span>远程访问请配置自己的 HTTPS 反向代理</span>
+            <span>{{ t("MIT 开源软件 · 无内置数据与 API 凭证") }}</span><span>{{
+              t("远程访问请配置自己的 HTTPS 反向代理")
+            }}</span>
           </footer>
         </div>
       </template>
@@ -2107,7 +2341,7 @@ onUnmounted(() => {
           </div>
           <button
             class="icon-button"
-            aria-label="关闭详情"
+            :aria-label="t('关闭详情')"
             @click="selected = null"
           >
             <Icon name="close" :size="18" />
@@ -2119,34 +2353,45 @@ onUnmounted(() => {
         </div>
         <div class="detail-fields">
           <div>
-            <span>网络</span><strong>{{ selected.blockchain }}</strong>
+            <span>{{ t("网络") }}</span><strong>{{
+              selected.blockchain
+            }}</strong>
           </div>
           <div>
-            <span>交易类型</span><strong>{{ selected.tx_type }}</strong>
+            <span>{{ t("交易类型") }}</span><strong>{{
+              selected.tx_type
+            }}</strong>
           </div>
           <div>
-            <span>发送方</span><strong>{{ selected.from_owner }}</strong>
+            <span>{{ t("发送方") }}</span><strong>{{
+              selected.from_owner
+            }}</strong>
           </div>
           <div>
-            <span>接收方</span><strong>{{ selected.to_owner }}</strong>
+            <span>{{ t("接收方") }}</span><strong>{{
+              selected.to_owner
+            }}</strong>
           </div>
           <div>
-            <span>交易时间 · 本地</span
-            ><strong>{{ localTime(selected.timestamp) }}</strong>
+            <span>{{ t("交易时间 · 本地") }}</span><strong>{{
+              localTime(selected.timestamp)
+            }}</strong>
           </div>
           <div>
-            <span>关注评分</span
-            ><strong>{{ selected.attention_score }} / 100</strong>
+            <span>{{ t("关注评分") }}</span><strong
+              >{{ selected.attention_score }} / 100</strong
+            >
           </div>
           <div class="detail-hash">
-            <span>交易哈希</span><code>{{ selected.tx_hash }}</code>
+            <span>{{ t("交易哈希") }}</span><code>{{ selected.tx_hash }}</code>
           </div>
         </div>
         <div class="score-explanation">
           <Icon name="pulse" :size="18" />
           <div>
             <strong
-              >可解释的关注评分 · {{ selected.score_details.model }}</strong
+              >{{ t("可解释的关注评分 ·") }}
+              {{ selected.score_details.model }}</strong
             >
             <div class="score-components">
               <span
@@ -2156,8 +2401,8 @@ onUnmounted(() => {
               >
             </div>
             <small
-              >历史样本 {{ selected.score_details.history_samples }} ·
-              未校准启发式排序，不代表市场风险概率</small
+              >{{ t("历史样本") }} {{ selected.score_details.history_samples }}
+              {{ t("· 未校准启发式排序，不代表市场风险概率") }}</small
             >
           </div>
         </div>
@@ -2171,26 +2416,26 @@ onUnmounted(() => {
               class="tag"
               :class="address.side === 'in' ? 'inflow' : 'outflow'"
               >{{
-                address.side === "in" ? "发送输入" : "接收输出"
+                address.side === "in" ? t("发送输入") : t("接收输出")
               }}</span><code>{{ address.address }}</code
             ><span>{{ quantity(address.amount) }} {{ selected.symbol }}</span
             ><small v-if="address.balance !== null"
-              >报告余额 {{ quantity(address.balance) }}</small
+              >{{ t("报告余额") }} {{ quantity(address.balance) }}</small
             ><small>{{ address.owner }}</small>
           </article>
           <p v-if="!selected.addresses.length" class="empty-inline">
-            此事件未提供完整输入输出地址，不能推断双方地址。
+            {{ t("此事件未提供完整输入输出地址，不能推断双方地址。") }}
           </p>
         </div>
         <div class="detail-modal-footer">
-          <span>来源 {{ selected.source }}</span
+          <span>{{ t("来源") }} {{ selected.source }}</span
           ><a
             v-if="selected.explorer_url"
             class="primary-button"
             :href="selected.explorer_url"
             target="_blank"
             rel="noreferrer"
-            >区块浏览器 <Icon name="external" :size="14"
+            >{{ t("区块浏览器") }} <Icon name="external" :size="14"
           /></a>
         </div>
       </section>

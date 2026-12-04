@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as echarts from "echarts/core";
-import { BarChart, GraphChart, LineChart, PieChart } from "echarts/charts";
+import { LineChart, PieChart } from "echarts/charts";
 import {
   GridComponent,
   LegendComponent,
@@ -11,8 +11,6 @@ import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsCoreOption } from "echarts/core";
 
 echarts.use([
-  BarChart,
-  GraphChart,
   LineChart,
   PieChart,
   GridComponent,
@@ -24,19 +22,33 @@ const props = defineProps<{ option: EChartsCoreOption; label: string }>();
 const container = ref<HTMLDivElement>();
 let chart: echarts.ECharts | undefined;
 let observer: ResizeObserver | undefined;
-onMounted(() => {
-  if (!container.value) return;
-  chart = echarts.init(container.value, undefined, { renderer: "canvas" });
-  chart.setOption(props.option);
-  observer = new ResizeObserver(() => chart?.resize());
-  observer.observe(container.value);
-});
+let disposed = false;
+let generation = 0;
+async function renderChart(): Promise<void> {
+  const version = ++generation;
+  const series = props.option.series;
+  const entries = Array.isArray(series) ? series : series ? [series] : [];
+  if (entries.some((item) => item.type === "graph")) {
+    const { enableGraph } = await import("./graph");
+    enableGraph();
+  }
+  if (disposed || version !== generation || !container.value) return;
+  if (!chart) {
+    chart = echarts.init(container.value, undefined, { renderer: "canvas" });
+    observer = new ResizeObserver(() => chart?.resize());
+    observer.observe(container.value);
+  }
+  chart.setOption(props.option, true);
+}
+onMounted(() => void renderChart());
 watch(
   () => props.option,
-  (value) => chart?.setOption(value, true),
+  () => void renderChart(),
   { deep: true },
 );
 onBeforeUnmount(() => {
+  disposed = true;
+  generation += 1;
   observer?.disconnect();
   chart?.dispose();
 });

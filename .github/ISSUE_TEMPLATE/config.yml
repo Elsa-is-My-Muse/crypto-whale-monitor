@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/Elsa-is-My-Muse/crypto-whale-monitor/discussions
+    about: Ask usage questions and discuss substantial integration proposals.
+  - name: Report a security vulnerability privately
+    url: https://github.com/Elsa-is-My-Muse/crypto-whale-monitor/security/advisories/new
+    about: Do not post API keys, tokens or security reports in public issues.

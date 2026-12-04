@@ -17,6 +17,9 @@ The release starts with dependable collection and notifications. Checkboxes dist
 - [ ] Historical feature store, time-split backtesting, model calibration and drift monitoring.
 - [ ] Shared Telegram/global source rate limiting for multiple worker replicas.
 - [ ] Retention/archival tools, metrics exporters and larger-volume query benchmarks.
-- [ ] Multi-user identity, permissions and optional English dashboard locale.
+- [x] English/Chinese dashboard with translation checks and immediate locale switching.
+- [x] Browser-only public demo, built-artifact browser checks and GitHub Pages deployment.
+- [x] Actionable rule presets, alert cookbook and contributor entry points.
+- [ ] Multi-user identity and permissions.
 
 Model-based intelligence depends on sufficiently representative historical data. It will not be described as a calibrated financial-risk model without published validation.

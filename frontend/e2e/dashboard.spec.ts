@@ -108,3 +108,54 @@ test("mobile overview and table remain within viewport", async ({ page }) => {
     animations: "disabled",
   });
 });
+
+test("English locale preserves authenticated workspace and transaction evidence", async ({
+  page,
+}) => {
+  await login(page);
+  await page.getByRole("button", { name: "Switch to English" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Every transfer leaves a trace." }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "View BTC transaction details" })
+    .first()
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("Sender");
+  await expect(
+    page.getByRole("link", { name: "Block explorer" }),
+  ).toHaveAttribute("href", /mempool.space/);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Every transfer leaves a trace." }),
+  ).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});
+
+test("rule preset saves actionable stablecoin filters to the real API", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "自定义告警规则", exact: true })
+    .click();
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/rules") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /稳定币铸造 ≥ \$50M/ }).click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  const rule = await response.json();
+  expect(rule.symbols).toEqual(["USDT", "USDC"]);
+  expect(rule.tx_types).toEqual(["mint"]);
+  expect(Number(rule.min_usd)).toBe(50000000);
+  expect(rule.include_internal).toBe(false);
+  await expect(
+    page.locator(".rule-row").filter({ hasText: "Stablecoin mint >= $50M" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /稳定币铸造 ≥ \$50M/ }),
+  ).toBeDisabled();
+});

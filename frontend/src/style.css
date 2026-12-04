@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=IBM+Plex+Mono:wght@400;450;500;600&display=swap");
 :root {
   font-family:
     "DM Sans",
@@ -2996,5 +2995,121 @@ input[role="switch"]:checked:after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+.locale-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  color: var(--green);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.login-language {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+}
+.demo-banner {
+  padding: 16px 32px;
+  border-bottom: 1px solid #34473c;
+  background: #142720;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.demo-banner-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.demo-banner-copy > span:last-child {
+  display: block;
+  width: 100%;
+  color: #a7bdb1;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.demo-badge {
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  color: var(--green);
+  border: 1px solid #3c6751;
+  padding: 4px 7px;
+  border-radius: 4px;
+}
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.demo-actions button,
+.demo-deploy {
+  border: 1px solid #365342;
+  padding: 7px 9px;
+  border-radius: 5px;
+}
+.demo-deploy {
+  color: var(--green);
+}
+@media (max-width: 700px) {
+  .demo-banner {
+    padding: 14px 16px;
+  }
+  .demo-actions {
+    gap: 8px;
+  }
+  .topbar-right {
+    gap: 8px;
+  }
+}
+
+.rule-preset-panel {
+  grid-column: 1 / -1;
+}
+.rule-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 18px;
+  gap: 12px;
+}
+.rule-preset {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #101a20;
+}
+.rule-preset > svg {
+  color: var(--green);
+  flex-shrink: 0;
+}
+.rule-preset strong,
+.rule-preset small {
+  display: block;
+}
+.rule-preset strong {
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.rule-preset small {
+  color: var(--muted);
+  line-height: 1.6;
+}
+@media (max-width: 900px) {
+  .rule-presets {
+    grid-template-columns: 1fr;
   }
 }

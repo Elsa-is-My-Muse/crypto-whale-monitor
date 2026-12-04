@@ -1,4 +1,6 @@
 import { ref } from "vue";
+import { isDemo } from "./mode";
+import { t } from "./i18n";
 
 export const accessToken = ref("");
 export const streamState = ref("polling");
@@ -7,6 +9,10 @@ export async function api<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  if (isDemo) {
+    const { demoRequest } = await import("./demo");
+    return demoRequest<T>(path, options);
+  }
   const response = await fetch("/api" + path, {
     ...options,
     headers: {
@@ -16,7 +22,7 @@ export async function api<T>(
     },
   });
   if (!response.ok) {
-    let detail = `请求失败 (${response.status})`;
+    let detail = `${t("请求失败")} (${response.status})`;
     try {
       const body = await response.json();
       detail =
@@ -36,6 +42,10 @@ export async function subscribeEvents(
   signal: AbortSignal,
   onTransaction: () => void,
 ): Promise<void> {
+  if (isDemo) {
+    streamState.value = "demo";
+    return;
+  }
   streamState.value = "connecting";
   try {
     const response = await fetch("/api/events", {

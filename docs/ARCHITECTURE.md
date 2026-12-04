@@ -66,3 +66,10 @@ All `/api/*` business endpoints require `Authorization: Bearer <ADMIN_API_TOKEN>
 Domain/integration tests cover the official nested payload shape, deduplication, custom labels, ambiguous owners, scoring, watch scope, transactional outbox, failures and recovery. Tests run against SQLite and PostgreSQL in CI. Browser tests use a temporary database and real HTTP API with visibly marked synthetic events. The Compose job builds both images and verifies an empty unconfigured deployment, authentication and health.
 
 Live paid provider access and real Telegram delivery require operator-supplied credentials. CI never sends messages or claims to verify a paid account connection.
+
+
+## Browser-only sandbox
+
+The public Pages site is a separate frontend build. `VITE_DEMO_MODE=true` selects a lazily imported in-memory adapter at build time; the normal deployment never ships its sample dataset. URL parameters cannot switch the deployment into sandbox mode. Demo transactions and scores are explicitly synthetic, have no real explorer links, and never reach the authenticated API, provider or Telegram.
+
+The same screens run in both modes. English/Chinese messages are checked during builds. Preset rules are ordinary validated rule requests in production and temporary in-memory changes in the demo. Charts load on demand, with graph support in a separate chunk. Docker builds exclude environment files and local demo/test output.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "../i18n";
 import type { Transaction } from "../types";
 import { flowNames, localTime, money, quantity } from "../format";
 import Icon from "./Icon.vue";
@@ -10,12 +11,14 @@ defineEmits<{ select: [transaction: Transaction] }>();
     <table class="transaction-table">
       <thead>
         <tr>
-          <th>资产 / 交易时间</th>
-          <th>交易金额</th>
-          <th>资金路径</th>
-          <th>事件类型</th>
-          <th>关注评分</th>
-          <th><span class="sr-only">详情</span></th>
+          <th>{{ t("资产 / 交易时间") }}</th>
+          <th>{{ t("交易金额") }}</th>
+          <th>{{ t("资金路径") }}</th>
+          <th>{{ t("事件类型") }}</th>
+          <th>{{ t("关注评分") }}</th>
+          <th>
+            <span class="sr-only">{{ t("详情") }}</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -65,7 +68,7 @@ defineEmits<{ select: [transaction: Transaction] }>();
           <td>
             <button
               class="icon-button"
-              :aria-label="'查看 ' + tx.symbol + ' 交易详情'"
+              :aria-label="t('查看 ') + tx.symbol + t(' 交易详情')"
               @click.stop="$emit('select', tx)"
             >
               <Icon name="chevron" :size="17" />
@@ -76,10 +79,14 @@ defineEmits<{ select: [transaction: Transaction] }>();
           <td colspan="6">
             <div class="empty-state compact">
               <Icon name="pulse" :size="32" /><strong>{{
-                loading ? "正在读取链上事件" : "暂无符合条件的交易"
+                loading ? t("正在读取链上事件") : t("暂无符合条件的交易")
               }}</strong>
               <p>
-                连接数据源后，真实交易将在此显示。调整过滤条件可查看更多事件。
+                {{
+                  t(
+                    "连接数据源后，真实交易将在此显示。调整过滤条件可查看更多事件。",
+                  )
+                }}
               </p>
             </div>
           </td>

@@ -1,3 +1,5 @@
+import { computed } from "vue";
+import { locale, t } from "./i18n";
 export function money(value: string | number, compact = false): string {
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
@@ -13,8 +15,14 @@ export function quantity(value: string | number): string {
     Number(value),
   );
 }
+export function observationPeriod(hours: number): string {
+  if (hours < 24)
+    return hours === 1 ? t("1 小时") : t("{v0} 小时", { v0: hours });
+  const days = hours / 24;
+  return days === 1 ? t("1 天") : t("{v0} 天", { v0: days });
+}
 export function localTime(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(locale.value, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -23,28 +31,29 @@ export function localTime(value: string): string {
     hour12: false,
   }).format(new Date(value));
 }
-export const flowNames: Record<string, string> = {
-  inflow: "交易所流入",
-  outflow: "交易所流出",
-  internal: "内部调仓",
-  exchange_transfer: "交易所间转移",
-  transfer: "普通转账",
-  mint: "铸造 / Mint",
-  burn: "销毁 / Burn",
-};
-export const stateNames: Record<string, string> = {
-  connected: "实时采集中",
-  connecting: "正在连接",
-  subscribing: "订阅确认中",
-  reconnecting: "断线重连中",
-  waiting_configuration: "等待配置",
-  provider_error: "数据源错误",
-  not_started: "采集器未启动",
-  disabled: "已关闭",
-  running: "运行中",
-  pending: "等待发送",
-  retry: "等待重试",
-  sending: "发送中",
-  sent: "已送达",
-  dead: "发送失败",
-};
+export const flowNames = computed<Record<string, string>>(() => ({
+  inflow: t("交易所流入"),
+  outflow: t("交易所流出"),
+  internal: t("内部调仓"),
+  exchange_transfer: t("交易所间转移"),
+  transfer: t("普通转账"),
+  mint: t("铸造 / Mint"),
+  burn: t("销毁 / Burn"),
+}));
+export const stateNames = computed<Record<string, string>>(() => ({
+  demo: t("合成样本演示"),
+  connected: t("实时采集中"),
+  connecting: t("正在连接"),
+  subscribing: t("订阅确认中"),
+  reconnecting: t("断线重连中"),
+  waiting_configuration: t("等待配置"),
+  provider_error: t("数据源错误"),
+  not_started: t("采集器未启动"),
+  disabled: t("已关闭"),
+  running: t("运行中"),
+  pending: t("等待发送"),
+  retry: t("等待重试"),
+  sending: t("发送中"),
+  sent: t("已送达"),
+  dead: t("发送失败"),
+}));

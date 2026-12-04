@@ -17,3 +17,7 @@ test-results/
 .DS_Store
 .idea/
 .vscode/
+
+!frontend/.env.demo
+dist-demo/
+test-results-demo/

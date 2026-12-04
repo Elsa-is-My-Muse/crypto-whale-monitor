@@ -2,13 +2,14 @@
 <h1 align="center">Crypto Whale Monitor</h1>
 <p align="center"><strong>每一笔资金，都有迹可循。</strong><br>可自部署的链上资金情报与可靠 Telegram 通知系统。</p>
 <p align="center"><a href="https://github.com/Elsa-is-My-Muse/crypto-whale-monitor/actions/workflows/ci.yml"><img src="https://github.com/Elsa-is-My-Muse/crypto-whale-monitor/actions/workflows/ci.yml/badge.svg" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-73cfa9" alt="MIT"></a></p>
+<p align="center"><a href="https://Elsa-is-My-Muse.github.io/crypto-whale-monitor/"><strong>免密钥在线体验 →</strong></a> · <a href="docs/ALERT_RECIPES.md">实用告警规则</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong> · <a href="docs/DEPLOYMENT.md">部署指南</a> · <a href="docs/DATA_AND_LIMITATIONS.md">数据与局限</a></p>
 
 ![监控总览；所有数据均为已明确标记的合成测试样本](docs/assets/dashboard.png)
 
 **截图来自独立浏览器测试，页面上明确标记了合成数据。正常部署从空数据库开始，不伪造实时行情。**
 
-## 第一版具备的功能
+## v0.2 具备的功能
 
 | 模块 | 当前能力 |
 | --- | --- |
@@ -20,6 +21,20 @@
 | Telegram 通知 | 事务消息队列、事件去重、租约认领、指数退避、429 重试等待、失败死信和手动重新投递。 |
 
 校准异常模型、完整链上历史回填、直接 RPC 余额查询、跨链桥归因属于[后续路线](docs/ROADMAP.md)。本版先把采集、持久化、证据和通知链路做好。
+
+## 先试用，再部署
+
+**[打开在线演示，无需密钥、账号或 Docker](https://Elsa-is-My-Muse.github.io/crypto-whale-monitor/)。** 可以筛选交易、比较资金流向、查看地址历史、创建规则和重试示例通知。演示仅使用合成数据，修改保存在页面内存中，刷新即重置，不会发送真实消息。界面支持中文 / English 即时切换。[两分钟上手指南](docs/DEMO.md#中文说明)。
+
+只安装 Node.js 22.12+ 也可以本地体验：
+
+```bash
+cd frontend
+npm ci
+npm run dev:demo
+```
+
+在“自定义告警规则”中，可一键启用交易所流入 ≥ $10M、稳定币铸造 ≥ $50M、BTC 交易所流出 ≥ 100 三种规则。这些模板也适用于真实部署，通过相同的后端校验，不会突破上游数据源的覆盖范围。详见[实用规则说明](docs/ALERT_RECIPES.md)。
 
 ## Docker 一键启动
 
@@ -83,9 +98,15 @@ npm ci
 npm run build
 npx playwright install chromium
 npm run test:e2e
+npm run build:demo
+npm run test:demo
 ```
 
 浏览器测试会启动真实 API 与 Vue 页面，使用临时数据库和明确标记的合成样本，不调用真实数据源或发送 Telegram。Windows 可通过 `CWM_PYTHON` 指定虚拟环境解释器；已有 Chrome 时可设置 `CWM_BROWSER_CHANNEL=chrome`。
+
+浏览器测试还会检查构建后的演示站、GitHub Pages 子路径、中英文切换、数据隔离和移动端宽度。
+
+GitHub 对标调研和改进依据见 [GITHUB_RESEARCH.md](docs/GITHUB_RESEARCH.md)。使用交流可进入 [Discussions](https://github.com/Elsa-is-My-Muse/crypto-whale-monitor/discussions)；新贡献者可从翻译、部署文档、规则示例和键盘访问改进开始。
 
 开源协作见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题见 [SECURITY.md](SECURITY.md)，版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
