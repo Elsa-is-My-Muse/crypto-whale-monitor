@@ -137,9 +137,16 @@ async def send_telegram(
             return SendResult(
                 False, error="telegram_invalid_response", retryable=response.status_code >= 500
             )
+        if not isinstance(data, dict):
+            return SendResult(False, error="telegram_invalid_response")
         if response.is_success and data.get("ok"):
-            return SendResult(True, message_id=str(data["result"]["message_id"]))
+            message = data.get("result")
+            if not isinstance(message, dict) or "message_id" not in message:
+                return SendResult(False, error="telegram_invalid_response")
+            return SendResult(True, message_id=str(message["message_id"]))
         code = data.get("error_code", response.status_code)
+        if not isinstance(code, int):
+            return SendResult(False, error="telegram_invalid_response")
         if code == 429:
             wait = data.get("parameters", {}).get("retry_after", 30)
             return SendResult(False, error="telegram_rate_limited", retry_after=float(wait) + 1)
