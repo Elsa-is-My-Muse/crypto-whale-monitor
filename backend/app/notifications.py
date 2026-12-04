@@ -33,7 +33,7 @@ class SendResult:
     retry_after: float | None = None
 
 
-def claim_notification(sessions, lease_seconds: int = 90) -> Claim | None:
+def claim_notification(sessions, lease_seconds: int = 90, max_attempts: int = 8) -> Claim | None:
     now = utcnow()
     eligible = or_(
         and_(Outbox.status.in_(["pending", "retry"]), Outbox.available_at <= now),
@@ -48,6 +48,11 @@ def claim_notification(sessions, lease_seconds: int = 90) -> Claim | None:
             .limit(1)
         )
         if row is None:
+            return None
+        if row.attempts >= max_attempts:
+            row.status = "dead"
+            row.last_error = "notification_lease_exhausted"
+            row.locked_until, row.lease_token = None, None
             return None
         token = str(uuid4())
         result = session.execute(
@@ -174,7 +179,10 @@ async def notifier_loop(sessions, settings):
                 continue
             try:
                 claim = await asyncio.to_thread(
-                    claim_notification, sessions, settings.notification_lease_seconds
+                    claim_notification,
+                    sessions,
+                    settings.notification_lease_seconds,
+                    settings.notification_max_attempts,
                 )
                 if claim:
                     result = await send_telegram(client, token, settings.telegram_chat_id, claim.payload)

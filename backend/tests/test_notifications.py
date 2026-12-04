@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 
 import httpx
+import pytest
 
 from app.db import aware, utcnow
 from app.models import Outbox
@@ -96,3 +97,35 @@ def test_message_contains_traceable_event_id(sessions, settings, alert):
     assert payload["id"] in message
     assert "ETH" in message
     assert len(message) <= 3900
+
+
+@pytest.mark.parametrize(
+    "response_data", [[], {"ok": True, "result": None}, {"ok": False, "error_code": "bad"}]
+)
+def test_malformed_telegram_response_is_retryable(sessions, settings, alert, response_data):
+    ingest(sessions, settings, alert)
+    payload = claim_notification(sessions).payload
+
+    async def run():
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=response_data))
+        async with httpx.AsyncClient(transport=transport) as client:
+            result = await send_telegram(client, "fixture-token", "123", payload)
+            assert not result.success
+            assert result.error == "telegram_invalid_response"
+            assert result.retryable
+
+    asyncio.run(run())
+
+
+def test_crash_recovery_cannot_bypass_attempt_limit(sessions, settings, alert):
+    ingest(sessions, settings, alert)
+    claim = claim_notification(sessions)
+    with sessions.begin() as session:
+        item = session.get(Outbox, claim.id)
+        item.attempts = 8
+        item.locked_until = utcnow() - timedelta(seconds=1)
+    assert claim_notification(sessions, max_attempts=8) is None
+    with sessions() as session:
+        item = session.get(Outbox, claim.id)
+        assert item.status == "dead"
+        assert item.last_error == "notification_lease_exhausted"
