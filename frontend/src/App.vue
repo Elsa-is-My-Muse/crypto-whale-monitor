@@ -871,8 +871,9 @@ onUnmounted(() => {
                   label="监控资产转账金额分布环图"
                 />
                 <div class="donut-caption">
-                  <strong>{{ overview.transactions }}</strong
-                  ><span>TRANSACTIONS</span>
+                  <strong>{{ overview.transactions }}</strong><span
+                    >TRANSACTIONS</span
+                  >
                 </div>
               </div>
               <div v-else class="asset-empty">
@@ -1094,8 +1095,7 @@ onUnmounted(() => {
               class="metric-card exchange-metric"
             >
               <div class="metric-header">
-                <span>{{ exchange.exchange }}</span
-                ><span
+                <span>{{ exchange.exchange }}</span><span
                   class="exchange-dot"
                   :class="exchange.exchange.toLowerCase()"
                 ></span>
@@ -1170,8 +1170,7 @@ onUnmounted(() => {
                   <span
                     class="asset-icon mini-asset"
                     :class="asset.symbol.toLowerCase()"
-                    >{{ asset.symbol[0] }}</span
-                  ><span
+                    >{{ asset.symbol[0] }}</span><span
                     ><strong>{{ asset.symbol }}</strong
                     ><small>{{ asset.exchange }}</small></span
                   ><span
@@ -1220,11 +1219,16 @@ onUnmounted(() => {
                       ><Icon name="wallet" :size="17"
                     /></span>
                     <div class="watch-info">
-                      <strong>{{ watch.label }}</strong
-                      ><code>{{ watch.address }}</code>
+                      <strong>{{ watch.label }}</strong><code>{{
+                        watch.address
+                      }}</code>
                     </div>
-                    <span class="network-tag">{{ watch.blockchain }}</span
-                    ><button class="subtle-link" @click="inspectAddress(watch)">
+                    <span class="network-tag">{{
+                      watch.blockchain
+                    }}</span><button
+                      class="subtle-link"
+                      @click="inspectAddress(watch)"
+                    >
                       查看历史 <Icon name="arrow" :size="13" /></button
                     ><button
                       class="icon-button danger-icon"
@@ -1293,8 +1297,9 @@ onUnmounted(() => {
                       :key="tx.id"
                       @click="openTransaction(tx)"
                     >
-                      <span>{{ tx.symbol }}</span
-                      ><strong>{{ quantity(tx.amount) }}</strong
+                      <span>{{ tx.symbol }}</span><strong>{{
+                        quantity(tx.amount)
+                      }}</strong
                       ><small>{{ localTime(tx.timestamp) }}</small
                       ><Icon name="chevron" :size="14" />
                     </button>
@@ -1724,8 +1729,9 @@ onUnmounted(() => {
                 /></span>
                 <div class="rule-row-main">
                   <div class="rule-row-title">
-                    <strong>{{ rule.name }}</strong
-                    ><span v-if="rule.notify" class="notify-chip"
+                    <strong>{{ rule.name }}</strong><span
+                      v-if="rule.notify"
+                      class="notify-chip"
                       ><Icon name="bell" :size="12" />Telegram</span
                     >
                   </div>
@@ -1802,8 +1808,7 @@ onUnmounted(() => {
               class="metric-card"
             >
               <div class="metric-header">
-                <span>{{ stateNames[state] }}</span
-                ><span
+                <span>{{ stateNames[state] }}</span><span
                   class="metric-icon"
                   :class="
                     state === 'sent'
@@ -2071,8 +2076,9 @@ onUnmounted(() => {
               >
                 <Icon name="grid" :size="17" />
                 <div>
-                  <strong>{{ service.name }}</strong
-                  ><small>{{ service.description }}</small>
+                  <strong>{{ service.name }}</strong><small>{{
+                    service.description
+                  }}</small>
                 </div>
               </article>
             </div>
@@ -2164,8 +2170,9 @@ onUnmounted(() => {
             <span
               class="tag"
               :class="address.side === 'in' ? 'inflow' : 'outflow'"
-              >{{ address.side === "in" ? "发送输入" : "接收输出" }}</span
-            ><code>{{ address.address }}</code
+              >{{
+                address.side === "in" ? "发送输入" : "接收输出"
+              }}</span><code>{{ address.address }}</code
             ><span>{{ quantity(address.amount) }} {{ selected.symbol }}</span
             ><small v-if="address.balance !== null"
               >报告余额 {{ quantity(address.balance) }}</small

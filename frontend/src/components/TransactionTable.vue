@@ -26,8 +26,9 @@ defineEmits<{ select: [transaction: Transaction] }>();
                 tx.symbol.slice(0, 1)
               }}</span>
               <div>
-                <strong>{{ tx.symbol }}</strong
-                ><small>{{ localTime(tx.timestamp) }}</small>
+                <strong>{{ tx.symbol }}</strong><small>{{
+                  localTime(tx.timestamp)
+                }}</small>
               </div>
             </div>
           </td>
@@ -41,8 +42,7 @@ defineEmits<{ select: [transaction: Transaction] }>();
             <div class="route">
               <span :class="{ 'exchange-name': tx.from_exchange }">{{
                 tx.from_owner
-              }}</span
-              ><Icon name="arrow" :size="14" /><span
+              }}</span><Icon name="arrow" :size="14" /><span
                 :class="{ 'exchange-name': tx.to_exchange }"
                 >{{ tx.to_owner }}</span
               >
