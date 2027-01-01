@@ -36,7 +36,7 @@ jobs:
           name: demo-browser-traces
           path: frontend/test-results-demo
           retention-days: 7
-      - uses: actions/upload-pages-artifact@v5.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
         if: github.event_name != 'pull_request'
         with:
           path: frontend/dist-demo
